@@ -74,14 +74,15 @@ try {
   check('no horizontal scroll at 360 px', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
   if (shots) await page.screenshot({ path: join(shots, 'settings.png') })
 
-  // Map key (#197): a saved key shows as dots until Show; cleared again so the maps below use the build key
+  // Map key (#197): shown while the field is edited, dots otherwise; cleared again so the maps below use the build key
   const keyField = page.getByRole('textbox', { name: 'Map key' })
   const dots = () => keyField.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-text-security'))
   await keyField.fill('smoke-test-key')
+  check('the map key shows while it is edited', (await dots()) === 'none', await dots())
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   check('a saved map key is masked', (await dots()) === 'disc', await dots())
-  await page.getByRole('button', { name: 'Show', exact: true }).click()
-  check('Show reveals the map key', (await dots()) === 'none', await dots())
+  await keyField.focus()
+  check('tapping the field reveals the map key', (await dots()) === 'none', await dots())
   await page.getByRole('button', { name: 'Clear', exact: true }).click()
   check('Clear empties the map key', (await keyField.inputValue()) === '')
   await page.locator('nav a', { hasText: 'History' }).click()

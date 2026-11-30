@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
@@ -246,35 +247,39 @@ describe('SettingsView', () => {
       expect(status(wrapper)).toBe('No key: maps show only the route.')
     })
 
-    it('hides a saved key until Show, and fixes a typo in place', async () => {
-      const field = (wrapper: ReturnType<typeof mount>) =>
-        wrapper.get('input[aria-label="Map key"]')
-      const masked = (wrapper: ReturnType<typeof mount>) =>
-        field(wrapper).classes().includes('input--masked')
+    it('shows the key only while the field is edited, so a typo can be fixed in place', async () => {
+      setMapKey('abc12')
+      mocks.getTrackingStatus.mockResolvedValue(null)
+      // In the document, so focus and blur really happen
+      const wrapper = mount(SettingsView, { attachTo: document.body })
+      await flushPromises()
+      const field = wrapper.get('input[aria-label="Map key"]')
+      const input = field.element as HTMLInputElement
+      const masked = () => field.classes().includes('input--masked')
+      expect(wrapper.findAll('.map-key button').map((b) => b.text())).toEqual(['Save', 'Clear'])
 
-      const empty = await open(null)
-      expect(masked(empty)).toBe(false)
-      expect(button(empty, 'Hide')!.attributes('disabled')).toBeDefined()
-      await field(empty).setValue('abc12')
-      await button(empty, 'Save')!.trigger('click')
-      expect(masked(empty)).toBe(true)
-      empty.unmount()
+      // A saved key is in the field, but as dots
+      expect(input.value).toBe('abc12')
+      expect(masked()).toBe(true)
 
-      // Opening Settings again with a key saved: masked, but the key is in the field
-      const wrapper = await open(null)
-      expect(masked(wrapper)).toBe(true)
-      expect((field(wrapper).element as HTMLInputElement).value).toBe('abc12')
-      await button(wrapper, 'Show')!.trigger('click')
-      expect(masked(wrapper)).toBe(false)
-      expect(button(wrapper, 'Hide')!.attributes('aria-pressed')).toBe('true')
-
-      await field(wrapper).setValue('abc123')
+      input.focus()
+      await nextTick()
+      expect(masked()).toBe(false)
+      await field.setValue('abc123')
+      input.blur()
+      await nextTick()
+      expect(masked()).toBe(true)
       await button(wrapper, 'Save')!.trigger('click')
       expect(mapKeySetting.value).toBe('abc123')
-      expect(masked(wrapper)).toBe(true)
 
-      await button(wrapper, 'Clear')!.trigger('click')
-      expect(masked(wrapper)).toBe(false)
+      // Enter saves and leaves the field, so the key is masked again
+      input.focus()
+      await field.setValue('abc1234')
+      expect(masked()).toBe(false)
+      await field.trigger('keydown', { key: 'Enter' })
+      expect(mapKeySetting.value).toBe('abc1234')
+      expect(masked()).toBe(true)
+      wrapper.unmount()
     })
 
     it('says when the key built into the app is in use', async () => {

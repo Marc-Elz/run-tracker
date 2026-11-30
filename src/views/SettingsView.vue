@@ -75,20 +75,24 @@ const keyStatus = computed(
     })[keySource.value ?? 'none'],
 )
 const keyChanged = computed(() => keyDraft.value.trim() !== (mapKeySetting.value ?? ''))
-// A saved key shows as dots until Show, so a screenshot of Settings doesn't give it away; it
-// stays a text field (masked by CSS, not type="password") so the phone doesn't offer to save it
-const keyRevealed = ref(mapKeySetting.value === null)
+// The key shows as dots except while the field is being edited, so a screenshot of Settings
+// doesn't give it away and a typo can still be fixed in place. It stays a text field (masked by
+// CSS, not type="password") so the phone doesn't offer to save it as a password.
+const keyEditing = ref(false)
 
 function saveMapKey() {
   setMapKey(keyDraft.value)
   keyDraft.value = mapKeySetting.value ?? ''
-  keyRevealed.value = mapKeySetting.value === null
+}
+
+function saveAndLeave(event: KeyboardEvent) {
+  saveMapKey()
+  ;(event.target as HTMLInputElement).blur()
 }
 
 function clearMapKey() {
   setMapKey(null)
   keyDraft.value = ''
-  keyRevealed.value = true
 }
 onMounted(backup.countItems)
 
@@ -343,27 +347,19 @@ const summary = computed(() => {
         <a :href="MAP_KEY_SIGNUP_URL" target="_blank" rel="noopener">{{ MAP_KEY_SIGNUP_URL }}</a
         >.
       </p>
-      <div class="key-field">
-        <input
-          v-model="keyDraft"
-          class="input"
-          :class="{ 'input--masked': !keyRevealed }"
-          type="text"
-          aria-label="Map key"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          @keydown.enter="saveMapKey"
-        />
-        <button
-          class="btn btn--quiet key-field__toggle"
-          :aria-pressed="keyRevealed"
-          :disabled="keyDraft === ''"
-          @click="keyRevealed = !keyRevealed"
-        >
-          {{ keyRevealed ? 'Hide' : 'Show' }}
-        </button>
-      </div>
+      <input
+        v-model="keyDraft"
+        class="input"
+        :class="{ 'input--masked': !keyEditing }"
+        type="text"
+        aria-label="Map key"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        @focus="keyEditing = true"
+        @blur="keyEditing = false"
+        @keydown.enter="saveAndLeave"
+      />
       <div class="choice">
         <button class="btn btn--choice" :disabled="!keyChanged" @click="saveMapKey">Save</button>
         <button
@@ -553,22 +549,6 @@ p {
 
 .input--masked {
   -webkit-text-security: disc;
-}
-
-.key-field {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.key-field .input {
-  flex: 1;
-  min-width: 0;
-}
-
-.key-field__toggle {
-  flex: none;
-  min-width: 5rem;
-  min-height: 3.5rem;
 }
 
 .map-key a {
