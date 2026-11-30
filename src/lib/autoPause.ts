@@ -24,6 +24,11 @@ export const AUTO_PAUSE_CONFIG = {
   resumeHoldS: 3,
   /** Speed from positions is measured over about this long */
   speedWindowS: 3,
+  /**
+   * Speed from positions may overrule the GPS speed reading only when both ends of its window are
+   * this accurate (m). Worse, position noise alone reads as walking and would block every stop
+   */
+  trustPositionsM: 10,
   /** No usable fix for this long is "don't know": a hold in progress starts over */
   gapS: 5,
   /** Motion level (m/s², spread of the acceleration) under this is a still phone */
@@ -91,23 +96,41 @@ export function initAutoPauseState(): AutoPauseState {
   }
 }
 
-/** Speed from positions: straight line from the oldest fix in the window to the newest */
-function positionSpeed(fixes: readonly Fix[], windowS: number): number | null {
+/**
+ * Speed from positions: straight line from the oldest fix in the window to the newest. Null when
+ * either end is less accurate than `maxAccuracyM`.
+ */
+function positionSpeed(
+  fixes: readonly Fix[],
+  windowS: number,
+  maxAccuracyM = Infinity,
+): number | null {
   const last = fixes[fixes.length - 1]
   if (!last) return null
   const cutoff = last.point.timestamp - windowS * 1000
   const first = fixes.find((f) => f.point.timestamp >= cutoff)
   if (!first || first === last) return null
+  if (Math.max(first.point.accuracy ?? 0, last.point.accuracy ?? 0) > maxAccuracyM) return null
   const seconds = (last.point.timestamp - first.point.timestamp) / 1000
   // Too short a span reads any noise as a sprint
   if (seconds < windowS / 2) return null
   return distanceMeters(first.point, last.point) / seconds
 }
 
-/** How fast the runner goes now, for stopping: the GPS's own speed when it has one */
+/** Speed from positions when the fixes are accurate enough to overrule the GPS speed reading */
+function trustedPositionSpeed(fixes: readonly Fix[], config: AutoPauseConfig): number | null {
+  return positionSpeed(fixes, config.speedWindowS, config.trustPositionsM)
+}
+
+/**
+ * How fast the runner goes now, for stopping. The GPS speed reading alone can dip under the stop
+ * speed at walking pace, e.g. with the phone in a bag (#194), so accurate positions must agree
+ * before it counts as standing. Without a reading, positions decide alone.
+ */
 function stopSpeed(fixes: readonly Fix[], config: AutoPauseConfig): number | null {
   const doppler = fixes[fixes.length - 1]?.point.speed
-  return doppler ?? positionSpeed(fixes, config.speedWindowS)
+  if (doppler === undefined) return positionSpeed(fixes, config.speedWindowS)
+  return Math.max(doppler, trustedPositionSpeed(fixes, config) ?? 0)
 }
 
 /**
@@ -124,15 +147,16 @@ function moveSpeed(fixes: readonly Fix[], config: AutoPauseConfig): number | nul
 }
 
 /**
- * A recent fix whose GPS speed reading says running: a still phone alone does not stop the run
- * then (a phone on a mount or in a pushchair). The reading, not positions, as it hardly drifts.
- * Without that guard the still phone would also veto every resume, and the rest of the run's
- * fixes would be held back.
+ * A recent fix whose GPS speed reading, or accurate positions, say moving: a still phone alone
+ * does not stop the run then (a phone on a mount, in a pushchair or swinging smoothly in a bag,
+ * #194). Positions only when accurate, as they drift otherwise. Without that guard the still
+ * phone would also veto every resume, and the rest of the run's fixes would be held back.
  */
 function gpsSaysMoving(state: AutoPauseState, at: number, config: AutoPauseConfig): boolean {
   const last = state.fixes[state.fixes.length - 1]
   if (!last || at - last.at > config.gapS * 1000) return false
-  return (last.point.speed ?? 0) >= config.resumeSpeedMps
+  const speed = Math.max(last.point.speed ?? 0, trustedPositionSpeed(state.fixes, config) ?? 0)
+  return speed >= config.resumeSpeedMps
 }
 
 /** The motion level when it is recent enough to count, else null (no sensor, or it went quiet) */
@@ -150,8 +174,8 @@ const usable = (p: TrackPoint) => p.accuracy === undefined || p.accuracy <= MAX_
 
 /**
  * Feed one input (a fix or a motion level); returns the next state and `stop`, `resume` or null.
- * Stop: standing (GPS), or a still phone while the GPS speed reading is not at running pace, for
- * `stopHoldS`. Resume: moving (GPS), away from where
+ * Stop: standing (GPS speed reading and accurate positions), or a still phone while neither says
+ * moving, for `stopHoldS`. Resume: moving (GPS), away from where
  * the run stopped, and the phone not still, for `resumeHoldS`.
  */
 export function nextAutoPause(
@@ -220,7 +244,7 @@ function whileRunning(
 ): { state: AutoPauseState; event: AutoPauseEvent | null } {
   const at = input.at
   const motion = freshMotion(state, at, config)
-  // The still hold only counts while the GPS speed reading is not at running pace
+  // The still hold only counts while GPS (reading or accurate positions) does not say moving
   const still = motion !== null && motion < config.stillMotion && !gpsSaysMoving(state, at, config)
   const stillSince = still ? (state.stillSince ?? at) : null
   let { slowSince, armed } = state

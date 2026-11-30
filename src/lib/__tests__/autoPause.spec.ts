@@ -49,6 +49,22 @@ function run(from: number, to: number, startM: number, mps: number, doppler?: nu
   return out
 }
 
+/** Walk north at `mps` from second `from` to `to`; the GPS speed reading per second from `doppler` */
+function walk(
+  from: number,
+  to: number,
+  startM: number,
+  mps: number,
+  doppler: (s: number) => number | undefined,
+) {
+  const out: AutoPauseInput[] = []
+  for (let s = from; s <= to; s++) {
+    const speed = doppler(s)
+    out.push(fix(s, startM + (s - from) * mps, speed === undefined ? {} : { speed }))
+  }
+  return out
+}
+
 /** Stand at `atM` from second `from` to `to`, GPS speed 0 */
 function stand(from: number, to: number, atM: number, accuracy = 5) {
   const out: AutoPauseInput[] = []
@@ -94,7 +110,25 @@ describe('auto-pause detector', () => {
 
   it('stops after standing for the stop hold', () => {
     const { events } = feed([...run(0, 20, 0, 3, 3), ...stand(21, 30, 60)])
-    expect(events).toEqual([{ s: 25, event: { kind: 'stop' } }])
+    // Positions still show the last metres run until 23 s, so the 4 s hold starts there (#194)
+    expect(events).toEqual([{ s: 27, event: { kind: 'stop' } }])
+  })
+
+  it('stops a walk soon after standing', () => {
+    const { events } = feed([...walk(0, 30, 0, 1.1, () => 1.1), ...stand(31, 45, 33)])
+    expect(events).toEqual([{ s: 36, event: { kind: 'stop' } }])
+  })
+
+  it('a walk whose GPS speed reading dips never stops while positions say walking (#194)', () => {
+    // 1.1 m/s on the ground; the reading drops to 0.3 for 6 s at a time, as in a bag
+    const dips = (s: number) => (s % 20 >= 10 && s % 20 < 16 ? 0.3 : 1.1)
+    const { events } = feed(walk(0, 120, 0, 1.1, dips))
+    expect(events).toEqual([])
+  })
+
+  it('a stop with poor accuracy still stops: drifting positions do not overrule the reading', () => {
+    const { events } = feed([...run(0, 20, 0, 3, 3), ...drift(21, 40, 60)])
+    expect(events.map((e) => e.event.kind)).toEqual(['stop'])
   })
 
   it('never stops before moving was seen: at the start line', () => {
@@ -190,8 +224,27 @@ describe('auto-pause detector', () => {
     it('a still phone does not stop a run the GPS speed reading says is moving (a mount)', () => {
       const inputs = withMotion([...run(0, 40, 0, 3, 3), ...stand(41, 50, 120)], () => 0.05)
       const { events } = feed(inputs)
-      // No stop while running at 3 m/s; standing then stops it after the hold, as GPS would
-      expect(events).toEqual([{ s: 45, event: { kind: 'stop' } }])
+      // No stop while running at 3 m/s; standing then stops it after the hold
+      expect(events).toEqual([{ s: 46, event: { kind: 'stop' } }])
+    })
+
+    it('a still phone does not stop a walk positions say is moving, without a reading (#194)', () => {
+      // A phone swinging smoothly in a bag: low motion level and no GPS speed reading
+      const inputs = withMotion(
+        walk(0, 120, 0, 1.2, () => undefined),
+        (s) => (s <= 10 ? 4 : 0.2),
+      )
+      const { events } = feed(inputs)
+      expect(events).toEqual([])
+    })
+
+    it('a still phone still stops when GPS is under walking pace (a pushchair at a crossing)', () => {
+      const inputs = withMotion(
+        [...run(0, 20, 0, 3, 3), ...walk(21, 40, 60, 0.7, () => 0.3)],
+        (s) => (s <= 20 ? 4 : 0.05),
+      )
+      const { events } = feed(inputs)
+      expect(events.map((e) => e.event.kind)).toEqual(['stop'])
     })
 
     it('a motion level gone quiet leaves GPS to decide alone', () => {
@@ -224,7 +277,7 @@ describe('describeFix, the logcat line', () => {
   }
 
   it('shows the speeds, the motion level and the decision while running', () => {
-    expect(lastLine([...run(0, 20, 0, 3, 3), ...stand(21, 25, 60)])).toBe(
+    expect(lastLine([...run(0, 20, 0, 3, 3), ...stand(21, 27, 60)])).toBe(
       '[autopause] running acc=5 gps=0.00 pos=0.00 move=0.00 motion=- armed -> stop',
     )
   })
