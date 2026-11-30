@@ -5,7 +5,7 @@ import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
 import type { RunRecord } from '@/lib/db/runRepository'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
-import { formatClock } from '@/lib/format'
+import { formatClock, formatClockSpan } from '@/lib/format'
 import type { SessionStep } from '@/lib/training'
 import RunSummaryView from '../RunSummaryView.vue'
 
@@ -183,6 +183,19 @@ describe('RunSummaryView', () => {
       await flushPromises()
       expect(wrapper.find('[role="note"]').text()).toBe(
         `No recording from ${formatClock(6000)} to ${formatClock(600_000)}: the app was closed.`,
+      )
+    })
+
+    it('adds seconds when the gap starts and ends in the same minute', async () => {
+      const { repo } = await open()
+      await repo.addPoint('r1', 1, { lat: 52.001, lon: 4, timestamp: 26_000, accuracy: 5 })
+      await repo.updateRun({ ...record, segment: 1, recordingLostAt: 6000 })
+      const wrapper = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
+      await flushPromises()
+      const [from, to] = formatClockSpan(6000, 26_000)
+      expect(from).toMatch(/:\d{2}:\d{2}$/)
+      expect(wrapper.find('[role="note"]').text()).toBe(
+        `No recording from ${from} to ${to}: the app was closed.`,
       )
     })
   })

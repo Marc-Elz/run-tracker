@@ -7,6 +7,7 @@ import RunSessionLink from '@/components/RunSessionLink.vue'
 import { useRunStore } from '@/stores/run'
 import {
   formatClock,
+  formatClockSpan,
   formatDistanceKm,
   formatDuration,
   formatPace,
@@ -70,6 +71,10 @@ const gap = computed(() =>
   record.value
     ? recordingGap(record.value.recordingLostAt, toSegments(points.value, record.value.segment))
     : null,
+)
+// A gap within one minute shows seconds, so it doesn't read "from 10:50 to 10:50"
+const gapTimes = computed(() =>
+  gap.value?.to != null ? formatClockSpan(gap.value.from, gap.value.to) : ['', ''],
 )
 
 async function loadRun() {
@@ -228,8 +233,7 @@ onMounted(loadRun)
           Recording stopped at {{ formatClock(gap.from) }}: the app was closed.
         </template>
         <template v-else>
-          No recording from {{ formatClock(gap.from) }} to {{ formatClock(gap.to) }}: the app was
-          closed.
+          No recording from {{ gapTimes[0] }} to {{ gapTimes[1] }}: the app was closed.
         </template>
       </p>
 
