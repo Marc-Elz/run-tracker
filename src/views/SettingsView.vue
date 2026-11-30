@@ -8,9 +8,11 @@ import { CUE_DISTANCE_OPTIONS, CUE_TIME_OPTIONS, cueText } from '@/lib/cues'
 import {
   autoPause,
   cueConfig,
+  mapKeySetting,
   setAutoPause,
   setCueConfig,
   isWalkPace,
+  setMapKey,
   setSlowestRunPace,
   setSlowestWalk,
   setStepCoaching,
@@ -23,6 +25,7 @@ import { SLOWEST_RUN_PACE_OPTIONS } from '@/lib/paceCoach'
 import { effectiveWalkFloor, type SlowestWalk, type WalkSuggestion } from '@/lib/walkPace'
 import { formatMinSec, parseMinSec } from '@/lib/training'
 import { formatDayMonth, formatPace } from '@/lib/format'
+import { MAP_KEY_PROVIDER, MAP_KEY_SIGNUP_URL, mapKeySource } from '@/lib/mapStyle'
 import { speak } from '@/lib/speech'
 import { useBackupStore } from '@/stores/backup'
 import { useRunStore } from '@/stores/run'
@@ -64,6 +67,39 @@ onMounted(refresh)
 useAppResume(refresh)
 
 const backup = useBackupStore()
+
+// Map key (#197): the web demo has a keyless map of its own, so it has no field
+const demo = import.meta.env.VITE_DEMO === 'true'
+const keyDraft = ref(mapKeySetting.value ?? '')
+const keySource = computed(() => mapKeySource(mapKeySetting.value))
+const keyStatus = computed(
+  () =>
+    ({
+      settings: 'Using your key.',
+      build: 'Using the key built into this app.',
+      none: 'No key: maps show only the route.',
+    })[keySource.value ?? 'none'],
+)
+const keyChanged = computed(() => keyDraft.value.trim() !== (mapKeySetting.value ?? ''))
+// The key shows as dots except while the field is being edited, so a screenshot of Settings
+// doesn't give it away and a typo can still be fixed in place. It stays a text field (masked by
+// CSS, not type="password") so the phone doesn't offer to save it as a password.
+const keyEditing = ref(false)
+
+function saveMapKey() {
+  setMapKey(keyDraft.value)
+  keyDraft.value = mapKeySetting.value ?? ''
+}
+
+function saveAndLeave(event: KeyboardEvent) {
+  saveMapKey()
+  ;(event.target as HTMLInputElement).blur()
+}
+
+function clearMapKey() {
+  setMapKey(null)
+  keyDraft.value = ''
+}
 onMounted(backup.countItems)
 
 function restore(event: Event) {
@@ -412,6 +448,42 @@ const summary = computed(() => {
       </div>
     </section>
 
+    <section v-if="!demo" class="row map-key" aria-labelledby="map-key-title">
+      <h2 id="map-key-title">Map key</h2>
+      <p>
+        Maps need a {{ MAP_KEY_PROVIDER }} key. Get a free one at
+        <a :href="MAP_KEY_SIGNUP_URL" target="_blank" rel="noopener">{{ MAP_KEY_SIGNUP_URL }}</a
+        >.
+      </p>
+      <input
+        v-model="keyDraft"
+        class="input"
+        :class="{ 'input--masked': !keyEditing }"
+        type="text"
+        aria-label="Map key"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        @focus="keyEditing = true"
+        @blur="keyEditing = false"
+        @keydown.enter="saveAndLeave"
+      />
+      <div class="choice">
+        <button class="btn btn--choice" :disabled="!keyChanged" @click="saveMapKey">Save</button>
+        <button
+          class="btn btn--quiet btn--choice"
+          :disabled="mapKeySetting === null"
+          @click="clearMapKey"
+        >
+          Clear
+        </button>
+      </div>
+      <p class="status" data-testid="map-key-status">{{ keyStatus }}</p>
+      <p class="hint">
+        Kept on this phone only, not in backups. Maps you open after this use the new key.
+      </p>
+    </section>
+
     <section class="row backup" aria-labelledby="backup-title">
       <h2 id="backup-title">Backup</h2>
       <p>
@@ -567,6 +639,29 @@ p {
 .status {
   font-weight: 700;
   color: #4cc38a;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0 1rem;
+  border: 2px solid #3b4652;
+  border-radius: 1rem;
+  background: #101418;
+  color: #f4f6f8;
+  font: inherit;
+  font-size: 1rem;
+  color-scheme: dark;
+}
+
+.input--masked {
+  -webkit-text-security: disc;
+}
+
+.map-key a {
+  color: #8cc4ff;
+  overflow-wrap: anywhere;
 }
 
 .choice {

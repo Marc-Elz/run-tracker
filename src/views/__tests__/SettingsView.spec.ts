@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
@@ -9,7 +10,9 @@ import { useTrainingStore } from '@/stores/training'
 import type { TrackingStatus } from '@/lib/trackingStatus'
 import {
   autoPause,
+  mapKeySetting,
   setAutoPause,
+  setMapKey,
   setSlowestRunPace,
   setSlowestWalk,
   setStepCoaching,
@@ -66,9 +69,9 @@ vi.mock('@/composables/useAppResume', () => ({
 
 const allGood: TrackingStatus = { location: 'granted', notifications: 'granted', battery: 'exempt' }
 
-// The audio cue, auto-pause and backup sections have their own buttons; these tests are about the permission rows
+// The audio cue, auto-pause, map key and backup sections have their own buttons; these tests are about the permission rows
 const permissionButtons = (wrapper: ReturnType<typeof mount>) =>
-  wrapper.findAll('.row:not(.cues):not(.auto-pause):not(.backup) button')
+  wrapper.findAll('.row:not(.cues):not(.auto-pause):not(.map-key):not(.backup) button')
 
 const button = (wrapper: ReturnType<typeof mount>, label: string) =>
   wrapper.findAll('button').find((b) => b.text() === label)
@@ -322,6 +325,85 @@ describe('SettingsView', () => {
     })
   })
 
+  describe('map key (#197)', () => {
+    const status = (wrapper: ReturnType<typeof mount>) =>
+      wrapper.get('[data-testid="map-key-status"]').text()
+
+    beforeEach(() => setMapKey(null))
+    afterEach(() => {
+      setMapKey(null)
+      vi.unstubAllEnvs()
+    })
+
+    it('saves a pasted key without its spaces, then clears it', async () => {
+      vi.stubEnv('VITE_MAPTILER_KEY', '')
+      const wrapper = await open(null)
+      expect(status(wrapper)).toBe('No key: maps show only the route.')
+      expect(button(wrapper, 'Save')!.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, 'Clear')!.attributes('disabled')).toBeDefined()
+
+      await wrapper.get('input[aria-label="Map key"]').setValue('  abc123 ')
+      await button(wrapper, 'Save')!.trigger('click')
+      expect(mapKeySetting.value).toBe('abc123')
+      expect(status(wrapper)).toBe('Using your key.')
+      expect(button(wrapper, 'Save')!.attributes('disabled')).toBeDefined()
+
+      await button(wrapper, 'Clear')!.trigger('click')
+      expect(mapKeySetting.value).toBeNull()
+      expect((wrapper.get('input[aria-label="Map key"]').element as HTMLInputElement).value).toBe(
+        '',
+      )
+      expect(status(wrapper)).toBe('No key: maps show only the route.')
+    })
+
+    it('shows the key only while the field is edited, so a typo can be fixed in place', async () => {
+      setMapKey('abc12')
+      mocks.getTrackingStatus.mockResolvedValue(null)
+      // In the document, so focus and blur really happen
+      const wrapper = mount(SettingsView, { attachTo: document.body })
+      await flushPromises()
+      const field = wrapper.get('input[aria-label="Map key"]')
+      const input = field.element as HTMLInputElement
+      const masked = () => field.classes().includes('input--masked')
+      expect(wrapper.findAll('.map-key button').map((b) => b.text())).toEqual(['Save', 'Clear'])
+
+      // A saved key is in the field, but as dots
+      expect(input.value).toBe('abc12')
+      expect(masked()).toBe(true)
+
+      input.focus()
+      await nextTick()
+      expect(masked()).toBe(false)
+      await field.setValue('abc123')
+      input.blur()
+      await nextTick()
+      expect(masked()).toBe(true)
+      await button(wrapper, 'Save')!.trigger('click')
+      expect(mapKeySetting.value).toBe('abc123')
+
+      // Enter saves and leaves the field, so the key is masked again
+      input.focus()
+      await field.setValue('abc1234')
+      expect(masked()).toBe(false)
+      await field.trigger('keydown', { key: 'Enter' })
+      expect(mapKeySetting.value).toBe('abc1234')
+      expect(masked()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('says when the key built into the app is in use', async () => {
+      vi.stubEnv('VITE_MAPTILER_KEY', 'build')
+      const wrapper = await open(null)
+      expect(status(wrapper)).toBe('Using the key built into this app.')
+    })
+
+    it('has no map key field in the web demo', async () => {
+      vi.stubEnv('VITE_DEMO', 'true')
+      const wrapper = await open(null)
+      expect(wrapper.find('input[aria-label="Map key"]').exists()).toBe(false)
+    })
+  })
+
   describe('backup', () => {
     const finished = (id: string, name: string | null = null): RunRecord => ({
       id,
@@ -367,6 +449,17 @@ describe('SettingsView', () => {
       await flushPromises()
       expect(JSON.parse(shared.text).programs).toHaveLength(1)
       expect(wrapper.text()).toContain('Backed up 1 program')
+    })
+
+    it('leaves the map key out of the backup (#197)', async () => {
+      setMapKey('secret-ish-key')
+      await useRunStore().importRun(finished('a'), [])
+      const wrapper = await open(allGood)
+      await button(wrapper, 'Back up')!.trigger('click')
+      await flushPromises()
+      expect(shared.text).not.toBe('')
+      expect(shared.text).not.toContain('secret-ish-key')
+      setMapKey(null)
     })
 
     it('shares one backup file with every finished run and its points', async () => {

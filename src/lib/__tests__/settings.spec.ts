@@ -6,6 +6,9 @@ import {
   loadAutoPause,
   loadCueConfig,
   loadFollowedProgram,
+  loadMapKey,
+  mapKeySetting,
+  setMapKey,
   loadSlowestRunPace,
   loadSlowestWalk,
   loadStepCoaching,
@@ -72,6 +75,35 @@ describe('cue settings', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(() => setCueConfig({ distanceKm: 2, timeMin: 0 })).not.toThrow()
     expect(cueConfig.value.distanceKm).toBe(2)
+  })
+})
+
+describe('map key (#197)', () => {
+  it('is none at first, survives a restart, and can be cleared', () => {
+    expect(loadMapKey()).toBeNull()
+    setMapKey('  abc123  ')
+    expect(mapKeySetting.value).toBe('abc123')
+    expect(loadMapKey()).toBe('abc123')
+    setMapKey(null)
+    expect(mapKeySetting.value).toBeNull()
+    expect(loadMapKey()).toBeNull()
+  })
+
+  it('treats a blank key as clearing it', () => {
+    setMapKey('abc123')
+    setMapKey('   ')
+    expect(mapKeySetting.value).toBeNull()
+    expect(localStorage.getItem('run-tracker.map-key')).toBeNull()
+  })
+
+  it('reads as none when storage is unavailable', () => {
+    vi.stubGlobal('localStorage', {
+      ...memoryStorage(),
+      getItem: () => {
+        throw new Error('blocked')
+      },
+    })
+    expect(loadMapKey()).toBeNull()
   })
 })
 
