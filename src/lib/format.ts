@@ -54,3 +54,20 @@ export function runTitle(run: { name: string | null; startedAt: number }): strin
 export function formatClock(ms: number): string {
   return new Date(ms).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 }
+
+/**
+ * Both ends of a time span as "07:12", or as "07:12:05" when they fall in the same minute, so a
+ * short span doesn't read "from 07:12 to 07:12".
+ */
+export function formatClockSpan(fromMs: number, toMs: number): [string, string] {
+  const from = formatClock(fromMs)
+  const to = formatClock(toMs)
+  if (from !== to) return [from, to]
+  const withSeconds = (ms: number) =>
+    new Date(ms).toLocaleTimeString('en-GB', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+  return [withSeconds(fromMs), withSeconds(toMs)]
+}
