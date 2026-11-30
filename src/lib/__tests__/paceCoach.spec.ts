@@ -3,8 +3,12 @@ import type { RunStep } from '../stepProgress'
 import {
   PACE_PHRASES,
   addSample,
+  initPaceCoachState,
   nextPaceCue,
   paceTarget,
+  readingScale,
+  restartWindow,
+  sumReading,
   windowSpeed,
   type PaceCoachState,
   type PaceFloors,
@@ -300,23 +304,25 @@ describe('nextPaceCue', () => {
     })
 
     /**
-     * One tick a second over `seconds`: the GPS speed reading is `reading` (m/s, null: none),
-     * while distance only counts in 5 m jumps, as on the phone. `jumpEvery` sets how often a
-     * jump lands, so distance alone can read slower than the reading
+     * One tick a second over `seconds`: walking at `mps`, which distance only counts in 5 m
+     * jumps, as on the phone, while the GPS speed reading is `reading` (m/s, null: none). On the
+     * phone the reading ran 3 to 20 % low against distance (PR #187)
      */
     function walkWithReadings(
-      legs: [seconds: number, reading: number | null, jumpEvery: number][],
+      legs: [seconds: number, reading: number | null, mps: number][],
       step: RunStep = walk,
       floor = 755,
     ) {
       let state: PaceCoachState | null = null
       let t = 0
       let d = 0
+      let walked = 0
       const said: [number, PacePhrase, string][] = []
-      for (const [seconds, reading, jumpEvery] of legs) {
+      for (const [seconds, reading, mps] of legs) {
         for (let i = 0; i < seconds; i++) {
           t += 1
-          if (jumpEvery > 0 && t % jumpEvery === 0) d += 5
+          walked += mps
+          while (walked - d >= 5) d += 5
           const input = {
             elapsedMs: t * 1000,
             distanceM: d,
@@ -330,21 +336,28 @@ describe('nextPaceCue', () => {
       return said
     }
 
-    it('judges a walk by the GPS speed reading, not by 5 m distance jumps', () => {
-      // On the phone (PR #187): a steady 1.35 m/s (12:21) against a 12:35 floor. A 5 m jump
-      // every 4 s reads as 16:40 from distance alone, which said "Faster" again and again
-      expect(walkWithReadings([[120, 1.35, 4]])).toEqual([])
-      expect(walkWithReadings([[120, null, 4]])).toEqual([
-        [26, 'walkFaster', 'distance'],
-        [86, 'walkFaster', 'distance'],
+    it('stays quiet on a steady walk just under the floor', () => {
+      // On the phone (PR #187): a steady 1.35 m/s (12:21) against a 12:35 floor
+      expect(walkWithReadings([[120, 1.35, 1.35]])).toEqual([])
+    })
+
+    it('scales a low speed reading to distance, since the floor comes from distance', () => {
+      // On the phone (PR #187): walking 12:30 by distance against a 12:35 floor, while the
+      // reading said 13:42. Unscaled, that heard "Walk faster" every minute
+      expect(walkWithReadings([[180, 1.22, 1.33]])).toEqual([])
+      // The scale only follows the level: a real slowdown is still heard
+      const said = walkWithReadings([
+        [60, 1.22, 1.33],
+        [40, 0.95, 1.05], // 15:52 by distance
       ])
+      expect(said.map(([, key, by]) => [key, by])).toEqual([['walkFaster', 'gps']])
     })
 
     it('says "Walk faster" when the reading slows to a stroll, and "Back on pace" after', () => {
       const said = walkWithReadings([
-        [30, 1.35, 4],
-        [30, 1.1, 5], // 15:09
-        [30, 1.35, 4],
+        [30, 1.35, 1.35],
+        [30, 1.1, 1.1], // 15:09
+        [30, 1.35, 1.35],
       ])
       expect(said.map(([, key, by]) => [key, by])).toEqual([
         ['walkFaster', 'gps'],
@@ -356,11 +369,11 @@ describe('nextPaceCue', () => {
       // Slowing for a crossing: the 15 s mean drops under 1 m/s before the stop is held
       expect(
         walkWithReadings([
-          [30, 1.35, 4],
-          [4, 0.9, 6],
+          [30, 1.35, 1.35],
+          [4, 0.9, 0.9],
           [4, 0.5, 0],
           [10, 0, 0],
-          [30, 1.35, 4],
+          [30, 1.35, 1.35],
         ]),
       ).toEqual([])
     })
@@ -368,16 +381,22 @@ describe('nextPaceCue', () => {
     it('falls back to distance when the readings stop coming', () => {
       expect(
         walkWithReadings([
-          [30, 1.35, 4],
-          [60, null, 5],
+          [30, 1.35, 1.35],
+          [60, null, 1],
         ]).map(([, key, by]) => [key, by]),
       ).toEqual([['walkFaster', 'distance']])
+    })
+
+    it('waits for the scale at the start of a walk step', () => {
+      // A slow start is not judged until 50 m of readings are in, about 40 s at 1.2 m/s
+      const said = walkWithReadings([[90, 1.1, 1.1]])
+      expect(said[0]![0]).toBeGreaterThanOrEqual(45)
     })
 
     it('keeps judging run steps by distance', () => {
       const run = runStep({ paceMin: null, paceMax: null })
       // A reading of 3 m/s (5:33) is ignored: 5 m every 2 s is 6:40, slower than the 6:00 floor
-      expect(walkWithReadings([[60, 3, 2]], run, 755).map(([, k]) => k)).toEqual([])
+      expect(walkWithReadings([[60, 3, 2.5]], run, 755).map(([, k]) => k)).toEqual([])
       let state: PaceCoachState | null = null
       let said: string | null = null
       for (let t = 1; t <= 60; t++) {
@@ -457,5 +476,33 @@ describe('nextPaceCue', () => {
       walkFaster: 'Walk faster',
       walkSlower: 'Walk slower',
     })
+  })
+})
+
+describe('speed reading scale (#153)', () => {
+  it('sums each reading over the run time until the next, skipping GPS gaps', () => {
+    let s = { readM: 0, lastReading: null as PaceCoachState['lastReading'] }
+    s = sumReading(s, { elapsedMs: 1000, distanceM: 0, speedMps: 1.2 })
+    s = sumReading(s, { elapsedMs: 2000, distanceM: 0 }) // a tick without a fix
+    s = sumReading(s, { elapsedMs: 3000, distanceM: 0, speedMps: 1.4 })
+    expect(s.readM).toBeCloseTo(2.4)
+    s = sumReading(s, { elapsedMs: 13_000, distanceM: 0, speedMps: 1.4 }) // 10 s gap
+    expect(s.readM).toBeCloseTo(2.4)
+  })
+
+  it('starts a new stretch after a pause', () => {
+    const state = {
+      ...initPaceCoachState(0),
+      readM: 60,
+      lastReading: { elapsedMs: 5000, speedMps: 1.3 },
+    }
+    expect(restartWindow(state, { elapsedMs: 6000, distanceM: 70 }).lastReading).toBeNull()
+  })
+
+  it('is distance over readings once there are enough, within 1.5 either way', () => {
+    expect(readingScale(40, 50)).toBeNull()
+    expect(readingScale(100, 110)).toBeCloseTo(1.1)
+    expect(readingScale(100, 400)).toBe(1.5)
+    expect(readingScale(100, 10)).toBeCloseTo(1 / 1.5)
   })
 })

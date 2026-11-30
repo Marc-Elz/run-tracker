@@ -152,11 +152,10 @@ export function loadSlowestWalk(): SlowestWalk {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(SLOWEST_WALK_KEY) ?? 'null')
     if (typeof raw !== 'object' || raw === null) return { ...DEFAULT_SLOWEST_WALK }
-    const { on, typed, breaks } = raw as Record<string, unknown>
+    const { on, typed } = raw as Record<string, unknown>
     return {
       on: typeof on === 'boolean' ? on : DEFAULT_SLOWEST_WALK.on,
       typed: isWalkPace(typed) ? typed : null,
-      breaks: typeof breaks === 'boolean' ? breaks : DEFAULT_SLOWEST_WALK.breaks,
     }
   } catch {
     return { ...DEFAULT_SLOWEST_WALK }

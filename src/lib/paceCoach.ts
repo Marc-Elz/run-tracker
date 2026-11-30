@@ -40,6 +40,16 @@ export const PACE_COACH_CONFIG = {
    * many readings per second of it; fewer (readings missing or a GPS gap) falls back to distance
    */
   minReadingsPerS: 0.5,
+  /**
+   * The GPS speed reading runs low against distance, by 3 to 20 % on the device walks of PR #187,
+   * while the walk floor comes from distance. So the reading is scaled by the step's distance
+   * over its summed readings, once the readings add up to this many metres
+   */
+  calibrateAfterM: 50,
+  /** The scale stays within this factor either way, so a bad start of a step can't run away */
+  maxScale: 1.5,
+  /** Readings further apart than this (a GPS gap) are not summed */
+  maxReadingGapS: 5,
 }
 export type PaceCoachConfig = typeof PACE_COACH_CONFIG
 
@@ -90,6 +100,10 @@ export interface PaceCoachState {
   lastCorrection: { key: Correction; atMs: number } | null
   /** A correction was said and "Back on pace" not yet */
   owesOnPace: boolean
+  /** The step's GPS speed readings summed over run time (m), to scale them to distance (#153) */
+  readM: number
+  /** The latest speed reading, the start of the next stretch to sum */
+  lastReading: { elapsedMs: number; speedMps: number } | null
 }
 
 export interface PaceCue {
@@ -111,6 +125,8 @@ export function initPaceCoachState(position: number): PaceCoachState {
     onPaceSinceMs: null,
     lastCorrection: null,
     owesOnPace: false,
+    readM: 0,
+    lastReading: null,
   }
 }
 
@@ -121,7 +137,37 @@ export function initPaceCoachState(position: number): PaceCoachState {
  */
 export function restartWindow(state: PaceCoachState, totals: StepTotals): PaceCoachState {
   const start = { elapsedMs: totals.elapsedMs, distanceM: totals.distanceM }
-  return { ...state, samples: [start], off: null, onPaceSinceMs: null }
+  return { ...state, samples: [start], off: null, onPaceSinceMs: null, lastReading: null }
+}
+
+/** Add a new speed reading to the step's sum: the previous reading held until this one came */
+export function sumReading(
+  state: Pick<PaceCoachState, 'readM' | 'lastReading'>,
+  totals: PaceInput,
+  config: PaceCoachConfig = PACE_COACH_CONFIG,
+): Pick<PaceCoachState, 'readM' | 'lastReading'> {
+  if (totals.speedMps === undefined) return state
+  const last = state.lastReading
+  const gapMs = last ? totals.elapsedMs - last.elapsedMs : 0
+  const add = last && gapMs > 0 && gapMs <= config.maxReadingGapS * 1000 ? last.speedMps * gapMs : 0
+  return {
+    readM: state.readM + add / 1000,
+    lastReading: { elapsedMs: totals.elapsedMs, speedMps: totals.speedMps },
+  }
+}
+
+/**
+ * What the speed readings are multiplied by: the step's distance over its summed readings, kept
+ * within `maxScale` either way. Null until the readings add up to enough to judge by
+ */
+export function readingScale(
+  readM: number,
+  stepDistanceM: number,
+  config: PaceCoachConfig = PACE_COACH_CONFIG,
+): number | null {
+  if (readM < config.calibrateAfterM) return null
+  const scale = stepDistanceM / readM
+  return Math.min(config.maxScale, Math.max(1 / config.maxScale, scale))
 }
 
 /**
@@ -293,6 +339,7 @@ export function nextPaceCue(
   // a few seconds before the window
   const state: PaceCoachState = {
     ...base,
+    ...sumReading(base, totals, config),
     samples: addSample(base.samples, totals, config.windowS * 2),
   }
   const none = { state, cue: null }
@@ -300,18 +347,23 @@ export function nextPaceCue(
   const target = paceTarget(step, floors)
   if (!target) return none
   // Walk steps go by the GPS speed reading where there is enough of it (#153); run steps, and
-  // walks without readings, by distance over time
+  // walks without readings, by distance over time. The readings are scaled to the step's distance,
+  // since the floor comes from distance; until that scale is known (the first 40 s or so of a
+  // step) a walk is not judged
   const perS = config.minReadingsPerS
   const gps =
     step.kind === 'walk'
       ? {
           speed: gpsSpeed(state.samples, config.windowS, perS),
           recent: gpsSpeed(state.samples, config.recentS, perS),
+          scale: readingScale(state.readM, totals.distanceM - step.startedDistanceM, config),
         }
       : null
   const source: SpeedSource = gps?.speed != null && gps.recent != null ? 'gps' : 'distance'
-  const speed = source === 'gps' ? gps!.speed : fixSpeed(state.samples, config.windowS)
-  const recent = source === 'gps' ? gps!.recent : windowSpeed(state.samples, config.recentS)
+  const scaled = (v: number) => (gps!.scale === null ? null : v * gps!.scale)
+  const speed = source === 'gps' ? scaled(gps!.speed!) : fixSpeed(state.samples, config.windowS)
+  const recent =
+    source === 'gps' ? scaled(gps!.recent!) : windowSpeed(state.samples, config.recentS)
   if (speed === null || recent === null) {
     return { state: { ...state, off: null, onPaceSinceMs: null }, cue: null }
   }

@@ -76,7 +76,7 @@ describe('walk runs for the walk pace suggestion (#153)', () => {
     await repo.importRun(record('a', 1, 's1'), [], [walk])
     await repo.importRun(record('b', 2, 's1'), [], [walk])
     expect(await store().loadWalkSuggestion(NOW)).toEqual({
-      pace: 630,
+      pace: 660,
       runs: 2,
       since: NOW - 2 * DAY,
     })

@@ -58,9 +58,9 @@ describe('usableWalkSteps', () => {
 })
 
 describe('suggestWalkFloor', () => {
-  it('is the typical pace + 0:30, rounded to 5 s, and says what it is based on', () => {
+  it('is the typical pace + 1:00, rounded to 5 s, and says what it is based on', () => {
     const runs = [walkRun(1, 10, 593), walkRun(3, 10, 593)] // 9:53
-    expect(suggestWalkFloor(runs, NOW)).toEqual({ pace: 625, runs: 2, since: NOW - 3 * DAY })
+    expect(suggestWalkFloor(runs, NOW)).toEqual({ pace: 655, runs: 2, since: NOW - 3 * DAY })
   })
 
   it('weights the steps by distance', () => {
@@ -72,7 +72,7 @@ describe('suggestWalkFloor', () => {
       },
       walkRun(2, 2, 720),
     ]
-    expect(suggestWalkFloor(runs, NOW)).toMatchObject({ pace: 630 }) // 10:00 + 0:30
+    expect(suggestWalkFloor(runs, NOW)).toMatchObject({ pace: 660 }) // 10:00 + 1:00
   })
 
   it('uses only the last 5 runs with walk steps, within 6 weeks', () => {
@@ -86,7 +86,7 @@ describe('suggestWalkFloor', () => {
       walkRun(7, 10, 900), // sixth walk: left out
       walkRun(50, 10, 900), // too old
     ]
-    expect(suggestWalkFloor(runs, NOW)).toEqual({ pace: 630, runs: 5, since: NOW - 6 * DAY })
+    expect(suggestWalkFloor(runs, NOW)).toEqual({ pace: 660, runs: 5, since: NOW - 6 * DAY })
     expect(suggestWalkFloor([walkRun(43, 10, 600), walkRun(44, 10, 600)], NOW)).toHaveProperty(
       'reason',
     )
@@ -102,7 +102,7 @@ describe('suggestWalkFloor', () => {
         step('walk', 180, 300, 780),
       ],
     })
-    expect(suggestWalkFloor([runwalk(1), runwalk(2)], NOW)).toMatchObject({ pace: 630, runs: 2 })
+    expect(suggestWalkFloor([runwalk(1), runwalk(2)], NOW)).toMatchObject({ pace: 660, runs: 2 })
   })
 
   it('gives no suggestion with fewer than 2 walks or under 10 min of walk steps, and says why', () => {
@@ -148,11 +148,10 @@ describe('effectiveWalkFloor', () => {
 })
 
 describe('walkFloorFor', () => {
-  it('applies to walk sessions, and to run/walk breaks only when asked for', () => {
-    expect(walkFloorFor('walk', 630, false)).toBe(630)
-    expect(walkFloorFor('runwalk', 630, false)).toBeNull()
-    expect(walkFloorFor('runwalk', 630, true)).toBe(630)
-    expect(walkFloorFor('easy', 630, true)).toBeNull()
-    expect(walkFloorFor(null, 630, true)).toBeNull()
+  it('applies to walk sessions only, not to the walk breaks of a run/walk session', () => {
+    expect(walkFloorFor('walk', 630)).toBe(630)
+    expect(walkFloorFor('runwalk', 630)).toBeNull()
+    expect(walkFloorFor('easy', 630)).toBeNull()
+    expect(walkFloorFor(null, 630)).toBeNull()
   })
 })

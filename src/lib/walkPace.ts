@@ -18,8 +18,12 @@ export const WALK_SUGGESTION_CONFIG = {
   /** Less data than this gives no suggestion */
   minRuns: 2,
   minTotalS: 600,
-  /** Added to the typical pace, so the floor catches a slide into a stroll, not half the walk */
-  marginSecPerKm: 30,
+  /**
+   * Added to the typical pace, so the floor catches a slide into a stroll, not half the walk. At
+   * 0:30 an everyday walk at the usual pace sat right on the floor and heard "Walk faster" every
+   * minute or so (device walks, PR #187)
+   */
+  marginSecPerKm: 60,
   roundToS: 5,
 }
 
@@ -32,10 +36,8 @@ export interface SlowestWalk {
   on: boolean
   /** Typed pace in s/km; null follows the suggestion */
   typed: number | null
-  /** Also coach the walk breaks of a run/walk session */
-  breaks: boolean
 }
-export const DEFAULT_SLOWEST_WALK: SlowestWalk = { on: false, typed: null, breaks: false }
+export const DEFAULT_SLOWEST_WALK: SlowestWalk = { on: false, typed: null }
 
 /** A finished run's steps, as read from `run_steps` */
 export interface RunWithSteps {
@@ -142,14 +144,10 @@ export function effectiveWalkFloor(
 }
 
 /**
- * The floor for walk steps without a pace in this session: a walk session always, the walk
- * breaks of a run/walk session only when asked for, since breaks are recovery
+ * The floor for walk steps without a pace in this session: walk sessions only. The walk breaks
+ * of a run/walk session are recovery and slow down on purpose right after a run, so this floor
+ * would nag there; what a break should listen for is open (#198)
  */
-export function walkFloorFor(
-  type: SessionType | null,
-  floor: number | null,
-  breaks: boolean,
-): number | null {
-  if (type === 'walk' || (type === 'runwalk' && breaks)) return floor
-  return null
+export function walkFloorFor(type: SessionType | null, floor: number | null): number | null {
+  return type === 'walk' ? floor : null
 }

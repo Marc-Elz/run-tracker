@@ -33,7 +33,6 @@ const runStep: RunStep = {
 
 const walkFloor = ref<number | null>(null)
 const sessionType = ref<SessionType | null>(null)
-const breaks = ref(false)
 
 function setup() {
   const pinia = createPinia()
@@ -42,7 +41,7 @@ function setup() {
   mount(
     defineComponent({
       setup() {
-        usePaceCoach(enabled, ref(540), { floor: walkFloor, sessionType, breaks })
+        usePaceCoach(enabled, ref(540), { floor: walkFloor, sessionType })
         return () => null
       },
     }),
@@ -80,7 +79,6 @@ beforeEach(() => {
   enabled.value = true
   walkFloor.value = null
   sessionType.value = null
-  breaks.value = false
 })
 
 describe('usePaceCoach', () => {
@@ -159,16 +157,9 @@ describe('usePaceCoach', () => {
       expect(speech.speak).toHaveBeenCalledExactlyOnceWith('Walk faster')
     })
 
-    it('coaches run/walk breaks only with "Also during run/walk breaks" on', async () => {
+    it('never uses the floor in other sessions, run/walk breaks included', async () => {
       await stroll('runwalk')
       expect(speech.speak).not.toHaveBeenCalled()
-      breaks.value = true
-      await stroll('runwalk')
-      expect(speech.speak).toHaveBeenCalledExactlyOnceWith('Walk faster')
-    })
-
-    it('never uses the floor in other sessions', async () => {
-      breaks.value = true
       await stroll('easy')
       expect(speech.speak).not.toHaveBeenCalled()
     })

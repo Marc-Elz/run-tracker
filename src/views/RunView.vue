@@ -118,7 +118,6 @@ usePaceCoach(
   {
     floor: computed(() => effectiveWalkFloor(slowestWalk.value, walkSuggestion.value).floor),
     sessionType: computed(() => linked.value?.session.type ?? null),
-    breaks: computed(() => slowestWalk.value.breaks),
   },
 )
 const isDev = import.meta.env.DEV

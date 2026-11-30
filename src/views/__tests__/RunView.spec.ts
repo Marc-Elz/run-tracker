@@ -625,7 +625,7 @@ describe('RunView', () => {
 
     describe('walk pace (#153)', () => {
       const DAY = 86_400_000
-      /** Two earlier walks of 10 min at 10:00 /km: a 10:30 suggestion */
+      /** Two earlier walks of 10 min at 10:00 /km: an 11:00 suggestion */
       async function addWalks(pace = 600) {
         const walk: RunStep = {
           position: 0,
@@ -675,29 +675,29 @@ describe('RunView', () => {
 
       beforeEach(() => {
         setStepCoaching('pace')
-        setSlowestWalk({ on: true, typed: null, breaks: false })
+        setSlowestWalk({ on: true, typed: null })
       })
 
       afterEach(() => {
         setStepCoaching('steps')
-        setSlowestWalk({ on: false, typed: null, breaks: false })
+        setSlowestWalk({ on: false, typed: null })
       })
 
       it('says "Walk faster" in a walk session once a walk slows below the suggested floor', async () => {
         await addWalks()
         await runSession([timed('walk', 600)], 'walk')
-        // Fast walks saved mid-run would make the floor 7:10; it stays at 10:30 for this run
+        // Fast walks saved mid-run would make the floor 7:40; it stays at 11:00 for this run
         await addWalks(400)
-        await walkOn(40, 570) // brisk 9:30, under the 10:30 floor
+        await walkOn(40, 570) // brisk 9:30, under the 11:00 floor
         expect(speech.speak).not.toHaveBeenCalledWith('Walk faster')
-        await walkOn(40, 720) // 12:00
+        await walkOn(40, 750) // 12:30
         expect(speech.speak).toHaveBeenCalledWith('Walk faster')
       })
 
-      it('leaves the walk breaks of a run/walk session alone unless asked', async () => {
+      it('leaves the walk breaks of a run/walk session alone', async () => {
         await addWalks()
         await runSession([timed('walk', 600)], 'runwalk')
-        await walkOn(60, 720)
+        await walkOn(60, 750)
         expect(speech.speak).not.toHaveBeenCalledWith('Walk faster')
       })
     })

@@ -15,11 +15,9 @@ export interface WalkCoaching {
   floor: Ref<number | null>
   /** The linked session's type, null for a free run or while it loads */
   sessionType: Ref<SessionType | null>
-  /** "Also during run/walk breaks" */
-  breaks: Ref<boolean>
 }
 
-const noWalkFloor: WalkCoaching = { floor: ref(null), sessionType: ref(null), breaks: ref(false) }
+const noWalkFloor: WalkCoaching = { floor: ref(null), sessionType: ref(null) }
 
 /**
  * Speaks pace corrections on the open step of a session run (#103). Only while running and
@@ -34,9 +32,7 @@ export function usePaceCoach(
   walk: WalkCoaching = noWalkFloor,
 ) {
   const { status, runSteps, elapsedMs, distanceM, segments } = storeToRefs(useRunStore())
-  const walkFloor = computed(() =>
-    walkFloorFor(walk.sessionType.value, walk.floor.value, walk.breaks.value),
-  )
+  const walkFloor = computed(() => walkFloorFor(walk.sessionType.value, walk.floor.value))
   let state: PaceCoachState | null = null
   let wasPaused = false
   let lastFix: TrackPoint | undefined

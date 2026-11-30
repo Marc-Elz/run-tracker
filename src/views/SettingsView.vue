@@ -387,14 +387,6 @@ const summary = computed(() => {
             </button>
           </div>
           <p v-else-if="noWalkSuggestion" class="hint">{{ noWalkSuggestion }}</p>
-          <label class="check">
-            <input
-              type="checkbox"
-              :checked="slowestWalk.breaks"
-              @change="updateWalk({ breaks: ($event.target as HTMLInputElement).checked })"
-            />
-            Also during run/walk breaks
-          </label>
         </template>
       </div>
       <p class="hint">{{ coachingHint }}</p>
@@ -646,18 +638,5 @@ p {
 
 .field-error {
   color: #ff9b9b;
-}
-
-.check {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  min-height: 3rem;
-}
-
-.check input {
-  width: 1.5rem;
-  height: 1.5rem;
-  accent-color: #1f9d55;
 }
 </style>

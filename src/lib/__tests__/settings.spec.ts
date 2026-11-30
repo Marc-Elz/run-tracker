@@ -142,22 +142,22 @@ describe('slowest walk (#153)', () => {
   const KEY = 'run-tracker.slowest-walk'
 
   it('is off by default, with no typed pace', () => {
-    expect(loadSlowestWalk()).toEqual({ on: false, typed: null, breaks: false })
+    expect(loadSlowestWalk()).toEqual({ on: false, typed: null })
   })
 
   it('keeps a choice', () => {
-    setSlowestWalk({ on: true, typed: 635, breaks: true })
-    expect(slowestWalk.value).toEqual({ on: true, typed: 635, breaks: true })
-    expect(loadSlowestWalk()).toEqual({ on: true, typed: 635, breaks: true })
+    setSlowestWalk({ on: true, typed: 635 })
+    expect(slowestWalk.value).toEqual({ on: true, typed: 635 })
+    expect(loadSlowestWalk()).toEqual({ on: true, typed: 635 })
   })
 
   it('falls back to the defaults for corrupt or out-of-range values', () => {
     localStorage.setItem(KEY, '{not json')
-    expect(loadSlowestWalk()).toEqual({ on: false, typed: null, breaks: false })
-    localStorage.setItem(KEY, JSON.stringify({ on: 'yes', typed: 300, breaks: true }))
-    expect(loadSlowestWalk()).toEqual({ on: false, typed: null, breaks: true })
+    expect(loadSlowestWalk()).toEqual({ on: false, typed: null })
+    localStorage.setItem(KEY, JSON.stringify({ on: 'yes', typed: 300 }))
+    expect(loadSlowestWalk()).toEqual({ on: false, typed: null })
     localStorage.setItem(KEY, JSON.stringify({ on: true, typed: 1201 }))
-    expect(loadSlowestWalk()).toEqual({ on: true, typed: null, breaks: false })
+    expect(loadSlowestWalk()).toEqual({ on: true, typed: null })
     localStorage.setItem(KEY, JSON.stringify({ on: true, typed: 630.5 }))
     expect(loadSlowestWalk().typed).toBeNull()
   })

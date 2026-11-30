@@ -258,12 +258,12 @@ describe('SettingsView', () => {
 
     beforeEach(() => {
       setStepCoaching('pace')
-      setSlowestWalk({ on: true, typed: null, breaks: false })
+      setSlowestWalk({ on: true, typed: null })
     })
 
     afterEach(() => {
       setStepCoaching('steps')
-      setSlowestWalk({ on: false, typed: null, breaks: false })
+      setSlowestWalk({ on: false, typed: null })
     })
 
     it('shows only with Steps + pace, and Off hides the pace', async () => {
@@ -290,8 +290,8 @@ describe('SettingsView', () => {
       await addWalk('a', 1)
       await addWalk('b', 2)
       const wrapper = await open(null)
-      expect(field(wrapper).attributes('placeholder')).toBe('10:30')
-      expect(wrapper.text()).toMatch(/Suggested 10:30, from 2 walks since \d{1,2} \w{3}/)
+      expect(field(wrapper).attributes('placeholder')).toBe('11:00')
+      expect(wrapper.text()).toMatch(/Suggested 11:00, from 2 walks since \d{1,2} \w{3}/)
       expect(button(wrapper, 'Use')).toBeUndefined() // nothing typed: it is already the floor
     })
 
@@ -299,11 +299,11 @@ describe('SettingsView', () => {
       await addWalk('a', 1)
       await addWalk('b', 2)
       const wrapper = await open(null)
-      await field(wrapper).setValue('11:00')
-      expect(slowestWalk.value.typed).toBe(660)
+      await field(wrapper).setValue('11:30')
+      expect(slowestWalk.value.typed).toBe(690)
       await button(wrapper, 'Use')!.trigger('click')
-      expect(slowestWalk.value.typed).toBe(630)
-      expect(field(wrapper).element.value).toBe('10:30')
+      expect(slowestWalk.value.typed).toBe(660)
+      expect(field(wrapper).element.value).toBe('11:00')
       expect(button(wrapper, 'Use')).toBeUndefined()
       await button(wrapper, 'Clear')!.trigger('click')
       expect(slowestWalk.value.typed).toBeNull()
@@ -311,19 +311,13 @@ describe('SettingsView', () => {
     })
 
     it('does not save an invalid or out-of-range pace', async () => {
-      setSlowestWalk({ on: true, typed: 630, breaks: false })
+      setSlowestWalk({ on: true, typed: 630 })
       const wrapper = await open(null)
       for (const text of ['abc', '5:30', '21:00']) {
         await field(wrapper).setValue(text)
         expect(slowestWalk.value.typed).toBe(630)
         expect(wrapper.text()).toContain('Enter a pace from 6:00 to 20:00 per km')
       }
-    })
-
-    it('switches the run/walk breaks on', async () => {
-      const wrapper = await open(null)
-      await wrapper.get('input[type="checkbox"]').setValue(true)
-      expect(slowestWalk.value.breaks).toBe(true)
     })
   })
 
