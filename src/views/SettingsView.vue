@@ -334,7 +334,7 @@ const summary = computed(() => {
     <section v-if="!demo" class="row map-key" aria-labelledby="map-key-title">
       <h2 id="map-key-title">Map key</h2>
       <p>
-        Maps need a {{ MAP_KEY_PROVIDER }} key. Paste one you were given, or get a free one at
+        Maps need a {{ MAP_KEY_PROVIDER }} key. Get a free one at
         <a :href="MAP_KEY_SIGNUP_URL" target="_blank" rel="noopener">{{ MAP_KEY_SIGNUP_URL }}</a
         >.
       </p>
