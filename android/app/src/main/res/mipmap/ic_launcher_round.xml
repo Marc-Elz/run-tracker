@@ -6,5 +6,5 @@
             <solid android:color="@color/ic_launcher_background" />
         </shape>
     </item>
-    <item android:drawable="@drawable/ic_launcher_foreground" />
+    <item android:drawable="@drawable/app_icon_route" />
 </layer-list>
