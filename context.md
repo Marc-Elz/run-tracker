@@ -86,9 +86,10 @@ Outside the phases, the **Refinements** milestone (created 2026-10-28) holds low
 - Voice for audio cues (#75, decided 2026-11-10): keep the phone's system speech and ask for English (US) (#130). On the phone the Samsung engine's US voice sounded best; Samsung UK was bad and Google's UK and US voices were only so-so. The plugin cannot pick an engine, so Samsung text-to-speech must be the phone's preferred engine (a per-phone setting). A Settings voice picker, bundled clips and cloud TTS were rejected as more than a voice already found needs; revisit if the app moves to a phone whose voices are poor. Cues stay English.
 - Issue priority (#155, decided 2026-11-16): the Priority field on the GitHub Project board is the only priority (P0 now, P1 next, P2 later, empty parked); the `priority: core` / `priority: nice` labels from #137 are deleted because keeping both was overhead and they drifted apart.
 - Recording lost to a killed app (#81, decided 2026-11-25): one column, `runs.recording_lost_at` (migration 10), holds the last stored fix of a run killed while recording; the gap's end is worked out from the points. It travels in backup version 2 as an optional run field. The free-text `notes` column and a pause row of a new kind were rejected: the first needs parsing, the second would make older apps' backup reader drop the whole run.
+- Map key for shared builds (#197, from #180, decided 2026-11-30): the release APK ships without a MapTiler key, and whoever installs it pastes one into Settings. The free plan allows only one active key (#165), and a key inside a public APK can be pulled out and used up, so I share mine privately with the few people I give the app to. A Settings key wins over the build's `VITE_MAPTILER_KEY`, so dev and debug builds work as before. The key stays in `localStorage` and out of backups; each map reads it when it opens, so no reload is needed.
 
 ## Pending decisions
-- **How much run recording moves to native code** (#83): decide on the screen-off evidence from #73.
+- **How much run recording moves to native code** (#83): v1.0 ships with option 1 (recording stays in JavaScript, ask for the Unrestricted battery setting) as an interim choice; the issue stays open for a later decision.
 
 ## Open questions
 - App name?

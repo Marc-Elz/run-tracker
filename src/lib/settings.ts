@@ -181,3 +181,37 @@ export function setTimerPresets(next: TimerPreset[]): boolean {
   timerPresets.value = list
   return true
 }
+
+const MAP_KEY_KEY = 'run-tracker.map-key'
+
+/** A blank key is no key; a pasted key loses the spaces around it */
+function cleanMapKey(key: string | null): string | null {
+  const trimmed = key?.trim() ?? ''
+  return trimmed === '' ? null : trimmed
+}
+
+/**
+ * Map key typed into Settings (#197), for builds that ship without one. Kept on this phone only:
+ * settings live outside the database, so a backup never holds it.
+ */
+export function loadMapKey(): string | null {
+  try {
+    return cleanMapKey(localStorage.getItem(MAP_KEY_KEY))
+  } catch {
+    return null
+  }
+}
+
+export const mapKeySetting = ref<string | null>(loadMapKey())
+
+/** Save a key, or clear it with null or a blank one */
+export function setMapKey(key: string | null) {
+  const next = cleanMapKey(key)
+  mapKeySetting.value = next
+  try {
+    if (next === null) localStorage.removeItem(MAP_KEY_KEY)
+    else localStorage.setItem(MAP_KEY_KEY, next)
+  } catch (err) {
+    console.warn('Could not save settings', err)
+  }
+}

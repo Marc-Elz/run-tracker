@@ -21,7 +21,7 @@ const HIT_WIDTH_PX = 24
 const el = ref<HTMLDivElement | null>(null)
 const styleUrl = mapStyleUrl()
 // Why the background map is missing, shown over the map; the routes are still drawn
-const problem = ref<string | null>(styleUrl ? null : 'Map unavailable: no MapTiler key set')
+const problem = ref<string | null>(styleUrl ? null : 'Map unavailable: add a map key in Settings')
 
 let map: MapLibreMap | null = null
 let fallbackUsed = styleUrl === null
