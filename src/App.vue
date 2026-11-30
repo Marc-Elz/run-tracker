@@ -45,15 +45,25 @@ body {
  * The box-shadow is a border that adds no width; on a phone-width window it falls outside the
  * screen. `contain: layout` makes the column the containing block of `position: fixed`
  * descendants, so dialog backdrops cover the column instead of the whole window.
+ *
+ * On a large screen (#200) the column is scaled up as one block by --demo-scale (1 to 2, set by
+ * src/lib/demoScale.ts): its layout stays 412 px wide and window height ÷ scale tall, and the
+ * transform enlarges it to fill the window height. The transform is also a containing block for
+ * the fixed backdrops, so they scale with the column.
  */
 .shell--demo {
   max-width: 412px;
+  height: calc(100dvh / var(--demo-scale, 1));
   margin: 0 auto;
   box-shadow: 0 0 0 1px #2a323b;
   contain: layout;
+  transform: scale(var(--demo-scale, 1));
+  transform-origin: top center;
 }
 
 body:has(.shell--demo) {
   background: #050607;
+  /* Rounding in the scaled column must not give the page scrollbars; the views scroll inside */
+  overflow: hidden;
 }
 </style>
