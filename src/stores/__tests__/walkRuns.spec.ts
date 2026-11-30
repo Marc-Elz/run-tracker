@@ -38,6 +38,7 @@ function record(id: string, daysAgo: number, sessionId: string | null): RunRecor
     movingMs: 600_000,
     distanceM: 1000,
     sessionId,
+    recordingLostAt: null,
   }
 }
 

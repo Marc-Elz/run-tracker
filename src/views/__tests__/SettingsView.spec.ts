@@ -248,6 +248,7 @@ describe('SettingsView', () => {
           movingMs: 600_000,
           distanceM: 1000,
           sessionId: 's1',
+          recordingLostAt: null,
         },
         [],
         [walk],

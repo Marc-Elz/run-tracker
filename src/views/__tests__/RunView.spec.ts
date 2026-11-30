@@ -709,6 +709,7 @@ describe('RunView', () => {
               movingMs: 600_000,
               distanceM: walk.endedDistanceM!,
               sessionId: null,
+              recordingLostAt: null,
             },
             [],
             [walk],
