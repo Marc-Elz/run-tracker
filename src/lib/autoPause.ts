@@ -8,7 +8,7 @@
  * `fromTimestamp`, the start of the movement handed to the store on a resume.
  */
 import { distanceMeters, type TrackPoint } from './geo'
-import { MAX_ACCURACY_M, MIN_MOVING_SPEED_MPS } from './runStats'
+import { MAX_ACCURACY_M } from './runStats'
 
 /** Starting values, to tune on real runs */
 export const AUTO_PAUSE_CONFIG = {
@@ -16,8 +16,11 @@ export const AUTO_PAUSE_CONFIG = {
   stopSpeedMps: 0.5,
   /** Standing (or a still phone) for this long pauses the run; short, so the cue is not late */
   stopHoldS: 4,
-  /** At least this fast (m/s) counts as moving on */
-  resumeSpeedMps: MIN_MOVING_SPEED_MPS,
+  /**
+   * At least this fast (m/s) counts as moving on. Above moving time's 0.5 m/s, so GPS drift
+   * while standing does not resume the run
+   */
+  resumeSpeedMps: 1,
   /** A resume needs the latest fix this far from where the run stopped, or its accuracy if larger */
   resumeMinM: 10,
   /** Moving on for this long resumes the run */

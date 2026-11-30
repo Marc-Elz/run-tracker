@@ -6,8 +6,11 @@ export const MAX_ACCURACY_M = 25
 export const MAX_SPEED_MPS = 30 / 3.6
 /** A fix closer than this to the last used one is jitter; it is skipped and the anchor stays put */
 export const MIN_STEP_M = 5
-/** A step slower than this (16:40 min/km) counts as standing still, not as moving time */
-export const MIN_MOVING_SPEED_MPS = 1
+/**
+ * A step slower than this (33:20 min/km) counts as standing still, not as moving time: a 5 m
+ * step that takes longer than 10 s. Low enough that a slow walk (about 15 min/km) counts in full
+ */
+export const MIN_MOVING_SPEED_MPS = 0.5
 /** Below this distance a pace is meaningless (GPS jitter while standing still) */
 export const MIN_PACE_DISTANCE_M = 10
 
