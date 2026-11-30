@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- App icon: a route line from a start dot to a finish dot (same design as public/favicon.svg).
+     108dp canvas as adaptive icons need; the drawing stays inside the central 66dp safe zone,
+     so launcher masks (circle, squircle) never crop it. Also used as the splash icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:pathData="M36,70 C44,70 42,52 52,52 S60,38 72,38"
+        android:strokeColor="@color/ic_launcher_route"
+        android:strokeWidth="7"
+        android:strokeLineCap="round" />
+    <!-- start dot, centre (36,70), r 6 -->
+    <path
+        android:fillColor="@color/ic_launcher_start"
+        android:pathData="M30,70 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+    <!-- finish dot, centre (72,38), r 6 -->
+    <path
+        android:fillColor="@color/ic_launcher_route"
+        android:pathData="M66,38 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+</vector>
