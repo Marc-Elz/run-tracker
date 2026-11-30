@@ -68,7 +68,7 @@ try {
   check('Settings shows metric units', settings.includes('Metric (km, min/km)'))
   check(
     'Settings has no permission buttons in the browser',
-    (await page.locator('.settings .row:not(.cues):not(.auto-pause):not(.backup) button').count()) === 0,
+    (await page.locator('.settings .row:not(.cues):not(.auto-pause):not(.map-key):not(.backup) button').count()) === 0,
   )
   check('Back up is disabled before the first run or program', await page.getByRole('button', { name: 'Back up', exact: true }).isDisabled())
   check('no horizontal scroll at 360 px', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))

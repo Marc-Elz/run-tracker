@@ -20,7 +20,7 @@ const emit = defineEmits<{ 'select-pause': [position: number] }>()
 const el = ref<HTMLDivElement | null>(null)
 const styleUrl = mapStyleUrl()
 // Why the background map is missing, shown over the map; the route is still drawn
-const problem = ref<string | null>(styleUrl ? null : 'Map unavailable: no MapTiler key set')
+const problem = ref<string | null>(styleUrl ? null : 'Map unavailable: add a map key in Settings')
 const hasRoute = computed(() => props.route.start !== null)
 
 let map: MapLibreMap | null = null
