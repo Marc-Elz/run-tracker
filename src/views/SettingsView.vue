@@ -75,15 +75,20 @@ const keyStatus = computed(
     })[keySource.value ?? 'none'],
 )
 const keyChanged = computed(() => keyDraft.value.trim() !== (mapKeySetting.value ?? ''))
+// A saved key shows as dots until Show, so a screenshot of Settings doesn't give it away; it
+// stays a text field (masked by CSS, not type="password") so the phone doesn't offer to save it
+const keyRevealed = ref(mapKeySetting.value === null)
 
 function saveMapKey() {
   setMapKey(keyDraft.value)
   keyDraft.value = mapKeySetting.value ?? ''
+  keyRevealed.value = mapKeySetting.value === null
 }
 
 function clearMapKey() {
   setMapKey(null)
   keyDraft.value = ''
+  keyRevealed.value = true
 }
 onMounted(backup.countItems)
 
@@ -338,16 +343,27 @@ const summary = computed(() => {
         <a :href="MAP_KEY_SIGNUP_URL" target="_blank" rel="noopener">{{ MAP_KEY_SIGNUP_URL }}</a
         >.
       </p>
-      <input
-        v-model="keyDraft"
-        class="input"
-        type="text"
-        aria-label="Map key"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-        @keydown.enter="saveMapKey"
-      />
+      <div class="key-field">
+        <input
+          v-model="keyDraft"
+          class="input"
+          :class="{ 'input--masked': !keyRevealed }"
+          type="text"
+          aria-label="Map key"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          @keydown.enter="saveMapKey"
+        />
+        <button
+          class="btn btn--quiet key-field__toggle"
+          :aria-pressed="keyRevealed"
+          :disabled="keyDraft === ''"
+          @click="keyRevealed = !keyRevealed"
+        >
+          {{ keyRevealed ? 'Hide' : 'Show' }}
+        </button>
+      </div>
       <div class="choice">
         <button class="btn btn--choice" :disabled="!keyChanged" @click="saveMapKey">Save</button>
         <button
@@ -533,6 +549,26 @@ p {
   font: inherit;
   font-size: 1rem;
   color-scheme: dark;
+}
+
+.input--masked {
+  -webkit-text-security: disc;
+}
+
+.key-field {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.key-field .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.key-field__toggle {
+  flex: none;
+  min-width: 5rem;
+  min-height: 3.5rem;
 }
 
 .map-key a {

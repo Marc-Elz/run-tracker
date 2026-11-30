@@ -246,6 +246,37 @@ describe('SettingsView', () => {
       expect(status(wrapper)).toBe('No key: maps show only the route.')
     })
 
+    it('hides a saved key until Show, and fixes a typo in place', async () => {
+      const field = (wrapper: ReturnType<typeof mount>) =>
+        wrapper.get('input[aria-label="Map key"]')
+      const masked = (wrapper: ReturnType<typeof mount>) =>
+        field(wrapper).classes().includes('input--masked')
+
+      const empty = await open(null)
+      expect(masked(empty)).toBe(false)
+      expect(button(empty, 'Hide')!.attributes('disabled')).toBeDefined()
+      await field(empty).setValue('abc12')
+      await button(empty, 'Save')!.trigger('click')
+      expect(masked(empty)).toBe(true)
+      empty.unmount()
+
+      // Opening Settings again with a key saved: masked, but the key is in the field
+      const wrapper = await open(null)
+      expect(masked(wrapper)).toBe(true)
+      expect((field(wrapper).element as HTMLInputElement).value).toBe('abc12')
+      await button(wrapper, 'Show')!.trigger('click')
+      expect(masked(wrapper)).toBe(false)
+      expect(button(wrapper, 'Hide')!.attributes('aria-pressed')).toBe('true')
+
+      await field(wrapper).setValue('abc123')
+      await button(wrapper, 'Save')!.trigger('click')
+      expect(mapKeySetting.value).toBe('abc123')
+      expect(masked(wrapper)).toBe(true)
+
+      await button(wrapper, 'Clear')!.trigger('click')
+      expect(masked(wrapper)).toBe(false)
+    })
+
     it('says when the key built into the app is in use', async () => {
       vi.stubEnv('VITE_MAPTILER_KEY', 'build')
       const wrapper = await open(null)
