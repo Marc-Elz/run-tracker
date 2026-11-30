@@ -7,6 +7,7 @@ import RunSessionLink from '@/components/RunSessionLink.vue'
 import { useRunStore } from '@/stores/run'
 import {
   formatClock,
+  formatClockSpan,
   formatDistanceKm,
   formatDuration,
   formatPace,
@@ -15,6 +16,7 @@ import {
   runTitle,
 } from '@/lib/format'
 import { useBackInterceptor } from '@/composables/useBackButton'
+import { useLeaveScreen } from '@/composables/useLeaveScreen'
 import { buildGpx, gpxFileName } from '@/lib/gpx'
 import { shareGpx } from '@/lib/shareRun'
 import {
@@ -26,6 +28,7 @@ import {
 } from '@/lib/runSummary'
 import type { RunRecord, StoredPoint } from '@/lib/db/runRepository'
 import { pauseList, type PauseRow } from '@/lib/runPauses'
+import { recordingGap } from '@/lib/lostRecording'
 
 const run = useRunStore()
 const route = useRoute()
@@ -63,6 +66,17 @@ const nameInput = ref<HTMLInputElement | null>(null)
 
 const id = computed(() => String(route.params.id))
 
+// Recording stopped early because the app was killed (#81): when, until when, and where
+const gap = computed(() =>
+  record.value
+    ? recordingGap(record.value.recordingLostAt, toSegments(points.value, record.value.segment))
+    : null,
+)
+// A gap within one minute shows seconds, so it doesn't read "from 10:50 to 10:50"
+const gapTimes = computed(() =>
+  gap.value?.to != null ? formatClockSpan(gap.value.from, gap.value.to) : ['', ''],
+)
+
 async function loadRun() {
   load.value = { state: 'loading' }
   try {
@@ -88,12 +102,6 @@ async function loadRun() {
     console.warn('[db] could not load run', err)
     load.value = { state: 'error' }
   }
-}
-
-function goBack() {
-  // From History go back to it; right after Stop there is nothing useful behind, so the Run tab
-  if (window.history.state?.back) router.back()
-  else void router.replace({ name: 'run' })
 }
 
 async function startRename() {
@@ -125,7 +133,9 @@ async function onSaveName() {
   }
 }
 
-// Android back closes the editor or the dialog first, then leaves the screen
+// ‹ and Android back go back to History or the routes map; right after Stop there is nothing
+// useful behind, so to the Run tab. Android back closes the editor or the dialog first.
+const goBack = useLeaveScreen(() => ({ name: 'run' }))
 useBackInterceptor(editing, cancelRename)
 useBackInterceptor(confirming, () => {
   if (!deleting.value) confirming.value = false
@@ -218,11 +228,21 @@ onMounted(loadRun)
         </p>
       </div>
 
+      <p v-if="gap" class="notice" role="note">
+        <template v-if="gap.to === null">
+          Recording stopped at {{ formatClock(gap.from) }}: the app was closed.
+        </template>
+        <template v-else>
+          No recording from {{ gapTimes[0] }} to {{ gapTimes[1] }}: the app was closed.
+        </template>
+      </p>
+
       <div ref="mapBox">
         <RouteMap
           :route="summary"
           :pauses="pauses.rows"
           :selected="selectedPause"
+          :lost-spot="gap?.spot ?? null"
           @select-pause="selectPause"
         />
       </div>
