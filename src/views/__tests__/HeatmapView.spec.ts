@@ -311,7 +311,8 @@ describe('HeatmapView training colours (#209)', () => {
 
     await wrapper.find('.chips__fold').trigger('click')
     expect(wrapper.findAll('.chip')).toHaveLength(1)
-    expect(wrapper.find('.chip--summary').text()).toBe('2 filters on: Half, Easy')
+    expect(wrapper.find('.chip--summary').text()).toBe('Half, Easy')
+    expect(wrapper.find('.chip--summary .chip__funnel').exists()).toBe(true)
     await wrapper.find('.chip--summary').trigger('click')
     expect(wrapper.findAll('.chip').map((c) => c.text())).toEqual(['Half', 'Easy'])
 

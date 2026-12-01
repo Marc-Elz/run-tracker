@@ -95,9 +95,8 @@ const filterText = computed(() => {
   if (n === 0) return 'All runs'
   return n === 1 ? '1 filter on' : `${n} filters on`
 })
-const chipsSummary = computed(
-  () => `${filterText.value}: ${chips.value.map((c) => c.label).join(', ')}`,
-)
+// The folded line names the picks only: the Filter button below already counts them
+const chipsSummary = computed(() => chips.value.map((c) => c.label).join(', '))
 const countText = computed(() => {
   const total = overviews.value.length
   const n = shown.value.length
@@ -319,6 +318,9 @@ onMounted(loadRoutes)
         @click="chipsOpen = true"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+        <svg class="chip__funnel" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M3 5h18l-7 8.5V19l-4 2v-7.5z" />
+        </svg>
         <span class="chip__text">{{ chipsSummary }}</span>
       </button>
     </section>
