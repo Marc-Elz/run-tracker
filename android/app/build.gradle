@@ -16,9 +16,11 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // Two installable copies (#184): "live" is the normal app, "dev" installs next to it
-    // with its own id, launcher name and database, so a PR build doesn't replace the copy
-    // being tested. Its name is overridden in src/dev/res/values/strings.xml.
+    // Three installable copies, each with its own id, launcher name and database:
+    // "live" is the normal app; "dev" (#184) holds the dev-build mix of PRs being tested,
+    // so a PR build doesn't replace the copy in use; "feat" (#212) holds one feature branch,
+    // so a schema migration there can't lock DEV's database to a newer version.
+    // Names and icon colours are overridden in src/<flavor>/res/values/.
     flavorDimensions = ["copy"]
     productFlavors {
         live {
@@ -27,6 +29,10 @@ android {
         dev {
             dimension "copy"
             applicationIdSuffix ".dev"
+        }
+        feat {
+            dimension "copy"
+            applicationIdSuffix ".feat"
         }
     }
     buildTypes {

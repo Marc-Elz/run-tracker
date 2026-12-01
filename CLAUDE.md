@@ -11,7 +11,8 @@ Background, decisions and open questions: `context.md` (read it when a task need
 - `npm run type-check`, `npm run lint`, `npm run format:check`, `npm run test:unit` run all four before opening a PR (`npm run format` fixes formatting)
 - `npm run test:browser` Playwright smoke test of the browser-only flows (tabs, simulated run, GPX download, Settings). Not part of the pre-PR checks and not run by default: use it only when a change touches those flows, or to tick a browser-only checkbox. Needs `npx playwright install chromium` once per PC. Don't reach for Playwright otherwise; unit tests and the checks above come first.
 - `npm run android:run` build, sync and launch on a connected phone (`android:sync`, `android:open` also exist)
-- `npm run android:run:dev` same, but installs the dev copy ("Run Tracker DEV", `com.runtracker.app.dev`) next to the normal app, with its own empty database (#184). Use it for PR builds so the copy being tested stays on the phone. In Android Studio pick the `liveDebug` or `devDebug` build variant.
+- `npm run android:run:dev` same, but installs the dev copy ("Run Tracker DEV", `com.runtracker.app.dev`) next to the normal app, with its own empty database (#184). Use it for PR builds so the copy being tested stays on the phone. In Android Studio pick the `liveDebug`, `devDebug` or `featDebug` build variant.
+- `npm run android:run:feat` same, for a third copy ("Run Tracker FEAT", `com.runtracker.app.feat`, violet icon) with its own database (#212). Use it instead of DEV for a branch that changes the database schema, or isn't ready for the DEV mix: once a newer schema has run, an older build can't open that database, so testing a migration in DEV would mean wiping DEV's data. Don't record in two copies at once.
 - `npm run doctor` checks this PC (Node, git, gh, Android SDK/Java/adb, phone, Docker)
 - New or unfamiliar PC: use the `startup-runtracker` skill
 
