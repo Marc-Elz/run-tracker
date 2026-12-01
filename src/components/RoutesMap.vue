@@ -182,7 +182,11 @@ onBeforeUnmount(() => {
 <template>
   <div class="routes-map">
     <div ref="el" class="routes-map__canvas" />
-    <p v-if="problem" class="routes-map__problem" role="status">{{ problem }}</p>
+    <!-- The map's own message first, then what the screen puts on top (legend, notes) -->
+    <div class="routes-map__top">
+      <p v-if="problem" class="routes-map__problem" role="status">{{ problem }}</p>
+      <slot />
+    </div>
   </div>
 </template>
 
@@ -198,11 +202,20 @@ onBeforeUnmount(() => {
   inset: 0;
 }
 
-.routes-map__problem {
+.routes-map__top {
   position: absolute;
   top: 0.5rem;
   left: 0.5rem;
   right: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.5rem;
+  pointer-events: none;
+}
+
+.routes-map__problem {
+  align-self: stretch;
   margin: 0;
   padding: 0.5rem 0.75rem;
   border-radius: 0.5rem;

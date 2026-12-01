@@ -24,7 +24,7 @@ const RoutesMap = {
   template: `<div class="map-stub" :data-selected="selectedId" :data-mode="mode"
     :data-order="overviews.map((o) => o.runId).join(',')"
     :data-colors="overviews.map((o) => colors.get(o.runId)).join(',')"
-  >{{ overviews.length }}</div>`,
+  ><span class="stub-count">{{ overviews.length }}</span><slot /></div>`,
 }
 
 const finished = (id: string, startedAt: number, name: string | null = null): RunRecord => ({
@@ -76,7 +76,7 @@ describe('HeatmapView', () => {
     useRunStore().useRepository(repo)
 
     const wrapper = await mountView()
-    expect(wrapper.find('.map-stub').text()).toBe('2')
+    expect(wrapper.find('.map-stub .stub-count').text()).toBe('2')
     expect(wrapper.find('.count').text()).toBe('2 runs')
   })
 
@@ -111,7 +111,7 @@ describe('HeatmapView', () => {
 
     const wrapper = await mountView()
     expect(wrapper.find('.skipped').text()).toBe('1 run could not be drawn')
-    expect(wrapper.find('.map-stub').text()).toBe('1')
+    expect(wrapper.find('.map-stub .stub-count').text()).toBe('1')
   })
 
   it('shows a card for the tapped run and opens it', async () => {
@@ -366,7 +366,7 @@ describe('HeatmapView training colours (#209)', () => {
     useTrainingStore().useRepository(unavailableTrainingRepository(new Error('no db')))
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const wrapper = await mountView()
-    expect(map(wrapper).text()).toBe('3')
+    expect(map(wrapper).find('.stub-count').text()).toBe('3')
     expect(map(wrapper).attributes('data-mode')).toBe('heat')
     expect(wrapper.text()).toContain('Training colours unavailable')
     expect(wrapper.find('.tool').exists()).toBe(false)

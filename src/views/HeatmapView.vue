@@ -224,12 +224,7 @@ onMounted(loadRoutes)
           :mode="mode"
           :colors="lineColors"
           @tap="onTap"
-        />
-        <section v-if="shown.length === 0" class="nomatch" role="status">
-          <p>No runs match these filters</p>
-          <button class="btn" @click="clearFilter()">Show all runs</button>
-        </section>
-        <div class="overlays">
+        >
           <p v-if="failed > 0" class="skipped" role="status">
             {{ failed }} {{ failed === 1 ? 'run' : 'runs' }} could not be drawn
           </p>
@@ -253,7 +248,11 @@ onMounted(loadRoutes)
               </li>
             </ul>
           </section>
-        </div>
+        </RoutesMap>
+        <section v-if="shown.length === 0" class="nomatch" role="status">
+          <p>No runs match these filters</p>
+          <button class="btn" @click="clearFilter()">Show all runs</button>
+        </section>
 
         <section v-if="selected" class="card" aria-label="Selected run">
           <div class="card__head">
@@ -559,18 +558,6 @@ onMounted(loadRoutes)
 .btn--primary {
   background: #2f7de1;
 }
-.overlays {
-  position: absolute;
-  top: 0.5rem;
-  left: 0.5rem;
-  right: 3rem;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 0.5rem;
-  pointer-events: none;
-}
-
 .legend {
   max-width: 16rem;
   border-radius: 0.75rem;
