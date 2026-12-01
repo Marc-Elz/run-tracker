@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Feat copy (#212): violet icon and splash, next to the normal app's dark one and DEV's amber. -->
+<resources>
+    <color name="ic_launcher_background">#8B5CF6</color>
+    <color name="ic_launcher_route">#101418</color>
+    <color name="ic_launcher_start">#101418</color>
+</resources>
