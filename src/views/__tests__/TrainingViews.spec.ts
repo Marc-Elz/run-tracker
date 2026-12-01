@@ -84,6 +84,25 @@ describe('training screens', () => {
     expect(wrapper.findAll('.empty-week')).toHaveLength(9)
   })
 
+  it('starts a new program on the least-used colour, saves the one picked, and shows it on edit (#209)', async () => {
+    const training = useTrainingStore()
+    await training.createProgram(half, 0)
+    const { wrapper } = await open('/training/new')
+    const checked = () => wrapper.get('.swatches [aria-checked="true"]').attributes('aria-label')
+    expect(checked()).toBe('Orange')
+    await wrapper.get('#program-name').setValue('Ten K')
+    await click(wrapper.get('.swatches [aria-label="Green"]'))
+    expect(checked()).toBe('Green')
+    await click(button(wrapper, 'Save'))
+    const saved = (await training.listPrograms()).find((p) => p.name === 'Ten K')!
+    expect(saved.colorFamily).toBe(3)
+
+    const edit = await open(`/training/${saved.id}/edit`)
+    expect(edit.wrapper.get('.swatches [aria-checked="true"]').attributes('aria-label')).toBe(
+      'Green',
+    )
+  })
+
   it('shows the rule that was broken instead of saving', async () => {
     const { wrapper, router } = await open('/training/new')
     await click(button(wrapper, 'Save'))

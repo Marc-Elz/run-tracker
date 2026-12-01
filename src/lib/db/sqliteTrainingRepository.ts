@@ -1,3 +1,4 @@
+import { isColorFamily, type ColorFamily } from '@/lib/trainingColors'
 import type {
   ProgramBundle,
   ProgramSession,
@@ -9,7 +10,7 @@ import type {
   TrainingProgram,
 } from '@/lib/training'
 import type { SqlConnection } from './migrations'
-import type { TrainingRepository } from './trainingRepository'
+import { withFamily, type TrainingRepository } from './trainingRepository'
 
 type Row = Record<string, unknown>
 
@@ -35,6 +36,9 @@ export function toProgram(row: Row): TrainingProgram {
     goal: text(row.goal),
     weeks: Number(row.weeks),
     startDate: text(row.start_date),
+    colorFamily: isColorFamily(Number(row.color_family))
+      ? (Number(row.color_family) as ColorFamily)
+      : 0,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   }
@@ -68,9 +72,10 @@ export function toStep(row: Row): SessionStep {
 }
 
 const insertProgram = (p: TrainingProgram): Statement => ({
-  statement: `INSERT INTO training_programs (id, name, goal, weeks, start_date, created_at, updated_at)
-   VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  values: [p.id, p.name, p.goal, p.weeks, p.startDate, p.createdAt, p.updatedAt],
+  statement: `INSERT INTO training_programs (id, name, goal, weeks, start_date, color_family,
+     created_at, updated_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  values: [p.id, p.name, p.goal, p.weeks, p.startDate, p.colorFamily, p.createdAt, p.updatedAt],
 })
 
 const INSERT_SESSION = `INSERT INTO program_sessions (id, program_id, week, position, type, title, notes)
@@ -161,9 +166,9 @@ export function createSqliteTrainingRepository(db: SqlConnection): TrainingRepos
     async updateProgram(p) {
       await db.run(
         `UPDATE training_programs SET name = ?, goal = ?, weeks = ?, start_date = ?,
-           updated_at = MAX(?, updated_at + 1)
+           color_family = ?, updated_at = MAX(?, updated_at + 1)
          WHERE id = ?`,
-        [p.name, p.goal, p.weeks, p.startDate, Date.now(), p.id],
+        [p.name, p.goal, p.weeks, p.startDate, p.colorFamily, Date.now(), p.id],
       )
     },
     async deleteProgram(id) {
@@ -174,6 +179,12 @@ export function createSqliteTrainingRepository(db: SqlConnection): TrainingRepos
       const result = await rows(
         'SELECT * FROM program_sessions WHERE program_id = ? ORDER BY week, position',
         [programId],
+      )
+      return result.map(toSession)
+    },
+    async listAllSessions() {
+      const result = await rows(
+        'SELECT * FROM program_sessions ORDER BY program_id, week, position',
       )
       return result.map(toSession)
     },
@@ -273,8 +284,8 @@ export function createSqliteTrainingRepository(db: SqlConnection): TrainingRepos
         return bundle
       })
     },
-    async importProgram({ program, sessions, steps, skipped = [] }) {
-      const [existing] = await rows('SELECT id FROM training_programs WHERE id = ?', [program.id])
+    async importProgram({ program: imported, sessions, steps, skipped = [] }) {
+      const [existing] = await rows('SELECT id FROM training_programs WHERE id = ?', [imported.id])
       if (existing) return 'exists'
       const taken = async (table: string, ids: string[]) =>
         ids.length > 0 &&
@@ -292,6 +303,11 @@ export function createSqliteTrainingRepository(db: SqlConnection): TrainingRepos
       ) {
         return 'clash'
       }
+      const program = await withFamily(imported, async () =>
+        (await rows('SELECT color_family FROM training_programs')).map((r) =>
+          Number(r.color_family),
+        ),
+      )
       // One transaction: either the whole program is stored or none of it
       await db.executeSet(
         [

@@ -19,6 +19,33 @@ describe('training store', () => {
     expect(stored.createdAt).toBe(stored.updatedAt)
   })
 
+  it('gives a new program the least-used colour family unless one is picked (#209)', async () => {
+    const training = useTrainingStore()
+    const a = await training.createProgram(program)
+    const b = await training.createProgram(program, 0)
+    expect(await training.suggestedFamily()).toBe(1)
+    const c = await training.createProgram(program)
+    const families = await Promise.all(
+      [a, b, c].map(async (id) => (await training.getProgram(id))!.colorFamily),
+    )
+    expect(families).toEqual([0, 0, 1])
+  })
+
+  it('moves a program to another family, keeps it when none is given, and refuses a bad one (#209)', async () => {
+    const training = useTrainingStore()
+    const id = await training.createProgram(program, 2)
+    await training.updateProgram(id, { ...program, name: 'Renamed' })
+    expect((await training.getProgram(id))!.colorFamily).toBe(2)
+    const before = (await training.getProgram(id))!.updatedAt
+    await training.updateProgram(id, program, 3)
+    const after = (await training.getProgram(id))!
+    expect(after.colorFamily).toBe(3)
+    expect(after.updatedAt).toBeGreaterThan(before)
+    await expect(training.updateProgram(id, program, 4 as never)).rejects.toThrow(TrainingError)
+    await expect(training.createProgram(program, -1 as never)).rejects.toThrow(TrainingError)
+    expect((await training.getProgram(id))!.colorFamily).toBe(3)
+  })
+
   it('stops following a program when it is deleted, and only that one (#40)', async () => {
     const training = useTrainingStore()
     const a = await training.createProgram(program)

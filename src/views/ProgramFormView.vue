@@ -7,6 +7,12 @@ import { useLeaveScreen } from '@/composables/useLeaveScreen'
 import { useTrainingStore } from '@/stores/training'
 import { useRunStore } from '@/stores/run'
 import { MAX_NAME_LENGTH, MAX_WEEKS, TrainingError, type ProgramInput } from '@/lib/training'
+import {
+  COLOR_FAMILIES,
+  COLOR_FAMILY_NAMES,
+  familyRamp,
+  type ColorFamily,
+} from '@/lib/trainingColors'
 
 const route = useRoute()
 const router = useRouter()
@@ -23,6 +29,9 @@ const leave = useLeaveScreen(
 )
 
 const form = ref<ProgramInput>({ name: '', goal: null, weeks: 8, startDate: null })
+// Colour on the heatmap (#209); a new program starts on the least-used one
+const colorFamily = ref<ColorFamily>(0)
+const swatch = (family: ColorFamily) => `linear-gradient(90deg, ${familyRamp(family).join(', ')})`
 const sessionCount = ref(0)
 // Runs done for this program's sessions; null when they could not be counted
 const runCount = ref<number | null>(null)
@@ -37,7 +46,15 @@ useBackInterceptor(confirming, () => {
 })
 
 async function load() {
-  if (!id.value) return
+  if (!id.value) {
+    try {
+      colorFamily.value = await training.suggestedFamily()
+    } catch (err) {
+      // Only the preselected colour is lost; blue stays picked
+      console.warn('[db] could not read the programs for a colour', err)
+    }
+    return
+  }
   state.value = 'loading'
   try {
     const program = await training.getProgram(id.value)
@@ -47,6 +64,7 @@ async function load() {
     }
     const { name, goal, weeks, startDate } = program
     form.value = { name, goal, weeks, startDate }
+    colorFamily.value = program.colorFamily
     const sessions = await training.listSessions(id.value)
     sessionCount.value = sessions.length
     state.value = 'ready'
@@ -80,10 +98,10 @@ async function save() {
     // An emptied date input gives "", which means no start date
     const input = { ...form.value, startDate: form.value.startDate || null }
     if (id.value) {
-      await training.updateProgram(id.value, input)
+      await training.updateProgram(id.value, input, colorFamily.value)
       leave()
     } else {
-      const newId = await training.createProgram(input)
+      const newId = await training.createProgram(input, colorFamily.value)
       await router.replace({ name: 'program', params: { id: newId } })
     }
   } catch (err) {
@@ -202,6 +220,25 @@ onMounted(load)
           :disabled="saving"
         />
         <p class="hint">Only used to show which week you are in.</p>
+
+        <span id="program-colour" class="label">Colour</span>
+        <div class="swatches" role="radiogroup" aria-labelledby="program-colour">
+          <button
+            v-for="f in COLOR_FAMILIES"
+            :key="f"
+            type="button"
+            role="radio"
+            class="swatches__btn"
+            :class="{ 'swatches__btn--on': f === colorFamily }"
+            :aria-checked="f === colorFamily"
+            :aria-label="COLOR_FAMILY_NAMES[f]"
+            :disabled="saving"
+            @click="colorFamily = f"
+          >
+            <span class="swatches__ramp" :style="{ background: swatch(f) }" />
+          </button>
+        </div>
+        <p class="hint">Its routes on the heatmap, light to dark from first to last session.</p>
 
         <p v-if="error" class="field-error" role="alert">{{ error }}</p>
 

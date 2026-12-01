@@ -1,15 +1,23 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { Map as MapLibreMap } from 'maplibre-gl'
+import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
 import { mapStyleUrl } from '@/lib/mapStyle'
 import { BLANK_STYLE, loadMapLibre } from '@/lib/mapSetup'
 import type { RouteOverview } from '@/lib/routeOverview'
 
-const props = defineProps<{
-  overviews: RouteOverview[]
-  /** The run to highlight, null for none */
-  selectedId: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** Drawn in this order, so the last one is on top (the heatmap passes oldest first) */
+    overviews: RouteOverview[]
+    /** The run to highlight, null for none */
+    selectedId: string | null
+    /** 'heat': every route in one see-through colour; 'training': each in its own colour (#209) */
+    mode?: 'heat' | 'training'
+    /** Colour of each run in training mode; a run missing here draws grey */
+    colors?: ReadonlyMap<string, string>
+  }>(),
+  { mode: 'heat', colors: () => new Map() },
+)
 const emit = defineEmits<{
   /** Runs whose line is under the tap, in no particular order; empty when the tap hit nothing */
   tap: [runIds: string[]]
@@ -17,6 +25,8 @@ const emit = defineEmits<{
 
 /** Width of the invisible line that catches taps, so a thumb can hit a thin route */
 const HIT_WIDTH_PX = 24
+const HEAT_COLOR = '#f5c451'
+const FALLBACK_COLOR = '#7d8790'
 
 const el = ref<HTMLDivElement | null>(null)
 const styleUrl = mapStyleUrl()
@@ -32,7 +42,7 @@ function routesData() {
     features: props.overviews.flatMap((o) =>
       o.lines.map((coordinates) => ({
         type: 'Feature' as const,
-        properties: { runId: o.runId },
+        properties: { runId: o.runId, color: props.colors.get(o.runId) ?? FALLBACK_COLOR },
         geometry: { type: 'LineString' as const, coordinates },
       })),
     ),
@@ -55,8 +65,21 @@ function allBounds(): [number, number, number, number] | null {
   return all
 }
 
+function linePaint() {
+  return props.mode === 'training'
+    ? { color: ['get', 'color'] as ['get', string], opacity: 0.85 }
+    : { color: HEAT_COLOR, opacity: 0.3 }
+}
+
+/**
+ * Put the routes on the map when they are missing: on load, and after a style change (the no-key
+ * fallback's `setStyle` drops all sources). Built from the current props, so the fallback keeps
+ * the mode and the filter. Does nothing when they are there, because `setPaintProperty` in
+ * `updateRoutes` fires `styledata` too.
+ */
 function drawRoutes() {
   if (!map || !map.isStyleLoaded() || map.getSource('routes')) return
+  const paint = linePaint()
   map.addSource('routes', { type: 'geojson', data: routesData() })
   const line = { 'line-cap': 'round', 'line-join': 'round' } as const
   map.addLayer({
@@ -64,7 +87,7 @@ function drawRoutes() {
     type: 'line',
     source: 'routes',
     layout: line,
-    paint: { 'line-color': '#f5c451', 'line-width': 3, 'line-opacity': 0.3 },
+    paint: { 'line-color': paint.color, 'line-width': 3, 'line-opacity': paint.opacity },
   })
   map.addLayer({
     id: 'routes-hit',
@@ -96,6 +119,19 @@ function onClick(event: { point: { x: number; y: number } }) {
   )
   emit('tap', [...new Set(features.map((f) => String(f.properties.runId)))])
 }
+
+/** A change of routes, mode or colours: updated in place, so the map never rebuilds or refits */
+function updateRoutes() {
+  const source = map?.getSource('routes') as GeoJSONSource | undefined
+  // Before load or mid style swap: drawRoutes will build them from the props when it can
+  if (!map || !source || !map.getLayer('routes-line')) return
+  source.setData(routesData())
+  const paint = linePaint()
+  map.setPaintProperty('routes-line', 'line-color', paint.color)
+  map.setPaintProperty('routes-line', 'line-opacity', paint.opacity)
+}
+
+watch(() => [props.overviews, props.mode, props.colors], updateRoutes)
 
 watch(
   () => props.selectedId,

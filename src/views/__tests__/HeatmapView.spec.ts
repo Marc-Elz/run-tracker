@@ -4,6 +4,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
 import type { RunRecord } from '@/lib/db/runRepository'
 import { useRunStore } from '@/stores/run'
+import { useTrainingStore } from '@/stores/training'
+import { unavailableTrainingRepository } from '@/lib/db/trainingRepository'
+import { setHeatmapMode } from '@/lib/settings'
+import { NO_PROGRAM_COLOR, sessionColor } from '@/lib/trainingColors'
 import HeatmapView from '../HeatmapView.vue'
 
 const nav = vi.hoisted(() => ({
@@ -15,9 +19,12 @@ vi.mock('vue-router', () => ({ useRouter: () => nav }))
 
 // MapLibre needs WebGL, which jsdom does not have; the map is checked in the browser and on the phone
 const RoutesMap = {
-  props: ['overviews', 'selectedId'],
+  props: ['overviews', 'selectedId', 'mode', 'colors'],
   emits: ['tap'],
-  template: '<div class="map-stub" :data-selected="selectedId">{{ overviews.length }}</div>',
+  template: `<div class="map-stub" :data-selected="selectedId" :data-mode="mode"
+    :data-order="overviews.map((o) => o.runId).join(',')"
+    :data-colors="overviews.map((o) => colors.get(o.runId)).join(',')"
+  >{{ overviews.length }}</div>`,
 }
 
 const finished = (id: string, startedAt: number, name: string | null = null): RunRecord => ({
@@ -174,5 +181,132 @@ describe('HeatmapView', () => {
     await wrapper.find('.back').trigger('click')
     expect(nav.replace).toHaveBeenCalledWith({ name: 'history' })
     expect(nav.back).not.toHaveBeenCalled()
+  })
+})
+
+describe('HeatmapView training colours (#209)', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    setHeatmapMode('heat')
+  })
+
+  /** Runs: a = W1 S1 easy and b = W2 S1 long of "Half", c without a program (oldest last) */
+  async function setup() {
+    const training = useTrainingStore()
+    const half = await training.createProgram(
+      { name: 'Half', goal: null, weeks: 2, startDate: null },
+      1,
+    )
+    const s1 = await training.saveSession(half, { week: 1, type: 'easy', title: '', notes: null })
+    const s2 = await training.saveSession(half, { week: 2, type: 'long', title: '', notes: null })
+    const repo = createMemoryRunRepository()
+    await addRun(repo, { ...finished('b', 2000, 'Long one'), sessionId: s2 })
+    await addRun(repo, { ...finished('a', 1000, 'Easy one'), sessionId: s1 })
+    await addRun(repo, finished('c', 500, 'Free one'))
+    useRunStore().useRepository(repo)
+    return { half }
+  }
+
+  const map = (wrapper: Awaited<ReturnType<typeof mountView>>) => wrapper.find('.map-stub')
+
+  it('draws the oldest run first, so the newest is on top', async () => {
+    await setup()
+    const wrapper = await mountView()
+    expect(map(wrapper).attributes('data-order')).toBe('c,a,b')
+  })
+
+  it('switches to training colours and remembers it, with a legend', async () => {
+    await setup()
+    const wrapper = await mountView()
+    expect(map(wrapper).attributes('data-mode')).toBe('heat')
+    expect(wrapper.find('.legend').exists()).toBe(false)
+
+    await wrapper.find('.segment__btn:last-child').trigger('click')
+    expect(map(wrapper).attributes('data-mode')).toBe('training')
+    expect(map(wrapper).attributes('data-colors')).toBe(
+      [NO_PROGRAM_COLOR, sessionColor(1, 0, 2), sessionColor(1, 1, 2)].join(','),
+    )
+    expect(wrapper.find('.legend').text()).toContain('Half')
+    expect(wrapper.find('.legend').text()).toContain('No program')
+    await wrapper.find('.legend__toggle').trigger('click')
+    expect(wrapper.find('.legend__list').exists()).toBe(false)
+
+    wrapper.unmount()
+    const again = await mountView()
+    expect(map(again).attributes('data-mode')).toBe('training')
+  })
+
+  it('filters to a program, a session type or no program, and shows them all again next time', async () => {
+    await setup()
+    const wrapper = await mountView()
+    const pick = async (name: string) => {
+      await wrapper.find('.tool').trigger('click')
+      const option = wrapper.findAll('.option').find((o) => o.text().startsWith(name))!
+      await option.trigger('click')
+    }
+    expect(wrapper.find('.count').text()).toBe('3 runs')
+
+    await pick('Half')
+    expect(map(wrapper).attributes('data-order')).toBe('a,b')
+    expect(wrapper.find('.count').text()).toBe('2 of 3 runs')
+    expect(wrapper.find('.tool__value').text()).toContain('Half')
+    expect(wrapper.find('.sheet').exists()).toBe(false)
+
+    await pick('Long')
+    expect(map(wrapper).attributes('data-order')).toBe('b')
+    await pick('No program')
+    expect(map(wrapper).attributes('data-order')).toBe('c')
+    expect(wrapper.find('.count').text()).toBe('1 of 3 runs')
+
+    // Only choices with runs: no Tempo, no empty program
+    await wrapper.find('.tool').trigger('click')
+    expect(wrapper.findAll('.option').map((o) => o.find('.option__name').text())).toEqual([
+      'All runs',
+      'Half',
+      'No program',
+      'Easy',
+      'Long',
+    ])
+
+    wrapper.unmount()
+    const again = await mountView()
+    expect(map(again).attributes('data-order')).toBe('c,a,b')
+  })
+
+  it('names the program, week, session and type of the tapped run', async () => {
+    await setup()
+    const wrapper = await mountView()
+    await tap(wrapper, ['b'])
+    expect(wrapper.find('.card__session').text()).toMatch(/Half · W2 S1\s*· Long/)
+    await tap(wrapper, ['c'])
+    expect(wrapper.find('.card__session').text()).toBe('No program')
+  })
+
+  it('clears a selected run that the filter hides', async () => {
+    await setup()
+    const wrapper = await mountView()
+    await tap(wrapper, ['c'])
+    await wrapper.find('.tool').trigger('click')
+    await wrapper
+      .findAll('.option')
+      .find((o) => o.text().startsWith('Half'))!
+      .trigger('click')
+    expect(wrapper.find('.card').exists()).toBe(false)
+  })
+
+  it('still shows every route in heat mode when programs cannot be read', async () => {
+    await setup()
+    setHeatmapMode('training')
+    useTrainingStore().useRepository(unavailableTrainingRepository(new Error('no db')))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const wrapper = await mountView()
+    expect(map(wrapper).text()).toBe('3')
+    expect(map(wrapper).attributes('data-mode')).toBe('heat')
+    expect(wrapper.text()).toContain('Training colours unavailable')
+    expect(wrapper.find('.tool').exists()).toBe(false)
+    expect(wrapper.find('.segment').exists()).toBe(false)
+    await tap(wrapper, ['a'])
+    expect(wrapper.find('.card__session').exists()).toBe(false)
   })
 })

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ProgramSession, SessionStep, TrainingProgram } from '@/lib/training'
+import type { ColorFamily } from '@/lib/trainingColors'
 import { createMemoryTrainingRepository } from '../memoryTrainingRepository'
 import { createSqliteTrainingRepository } from '../sqliteTrainingRepository'
 import { createSqliteRunRepository } from '../sqliteRunRepository'
@@ -12,7 +13,7 @@ import {
   unavailableTrainingRepository,
   type TrainingRepository,
 } from '../trainingRepository'
-import { nodeSqlite, openTestDb, programSnapshot } from './nodeSqlite'
+import { insertLegacyProgram, nodeSqlite, openTestDb, programSnapshot } from './nodeSqlite'
 
 const program = (id: string, over: Partial<TrainingProgram> = {}): TrainingProgram => ({
   id,
@@ -20,6 +21,7 @@ const program = (id: string, over: Partial<TrainingProgram> = {}): TrainingProgr
   goal: null,
   weeks: 4,
   startDate: null,
+  colorFamily: 0,
   createdAt: 1_000,
   updatedAt: 1_000,
   ...over,
@@ -359,7 +361,7 @@ describe.skipIf(!nodeSqlite)('training tables on real SQLite', () => {
       await db.execute(`${sql}PRAGMA user_version = ${i + 1};\n`)
     }
     const before = createSqliteTrainingRepository(db)
-    await before.createProgram(program('p'))
+    await insertLegacyProgram(db, program('p'))
     await before.saveSession(session('s', 'p'))
     await before.replaceSteps('s', [step('x', 's')])
     // Written with the v7 columns: today's repository writes columns added later (#81)
@@ -438,7 +440,7 @@ describe.skipIf(!nodeSqlite)('training tables on real SQLite', () => {
     }
     await insertOldRun(db, 'r')
     const before = createSqliteTrainingRepository(db)
-    await before.createProgram(program('p'))
+    await insertLegacyProgram(db, program('p'))
     await before.saveSession(session('s', 'p'))
     await before.replaceSteps('s', [step('x', 's')])
     const exported = await programSnapshot(before)
@@ -544,7 +546,7 @@ describe.skipIf(!nodeSqlite)('runs linked to sessions on real SQLite (#40)', () 
     }
     // A program as PR 1 stored it: two sessions, one with a repeat and its steps
     const before = createSqliteTrainingRepository(db)
-    await before.createProgram(program('p'))
+    await insertLegacyProgram(db, program('p'))
     await before.saveSession(session('s', 'p', { type: 'intervals' }))
     await before.saveSession(session('t', 'p', { week: 2, notes: 'Hilly' }))
     const steps = [
@@ -615,5 +617,98 @@ describe('nextUpdatedAt', () => {
   it('is now, but always later than before', () => {
     expect(nextUpdatedAt(5, 100)).toBe(100)
     expect(nextUpdatedAt(100, 100)).toBe(101)
+  })
+})
+
+describe.each(implementations)('%s colour families (#209)', (_name, open) => {
+  it('stores a program colour family and changes it', async () => {
+    const repo = await open()
+    await repo.createProgram(program('p', { colorFamily: 2 }))
+    expect((await repo.getProgram('p'))?.colorFamily).toBe(2)
+    await repo.updateProgram({ ...(await repo.getProgram('p'))!, colorFamily: 3 })
+    expect((await repo.listPrograms())[0]).toMatchObject({ id: 'p', colorFamily: 3 })
+  })
+
+  it('reads the sessions of every program at once, by program, week and position', async () => {
+    const repo = await open()
+    await repo.createProgram(program('b'))
+    await repo.createProgram(program('a'))
+    await repo.saveSession(session('b2', 'b', { week: 2 }))
+    await repo.saveSession(session('a1', 'a', { position: 1 }))
+    await repo.saveSession(session('b1', 'b'))
+    await repo.saveSession(session('a0', 'a'))
+    expect((await repo.listAllSessions()).map((s) => s.id)).toEqual(['a0', 'a1', 'b1', 'b2'])
+  })
+
+  it('gives an imported program without a family the least-used one, after its checks', async () => {
+    const repo = await open()
+    await repo.createProgram(program('here', { colorFamily: 0 }))
+    await repo.saveSession(session('taken', 'here'))
+    const bundle = (id: string, colorFamily: ColorFamily | null, sessionId = `${id}-s`) => ({
+      program: { ...program(id), colorFamily },
+      sessions: [session(sessionId, id)],
+      steps: [],
+    })
+
+    // Already here: it keeps its own family
+    expect(await repo.importProgram(bundle('here', null, 'other'))).toBe('exists')
+    expect((await repo.getProgram('here'))?.colorFamily).toBe(0)
+    // A clash stores nothing, so it uses up no family
+    expect(await repo.importProgram(bundle('clash', null, 'taken'))).toBe('clash')
+    expect(await repo.importProgram(bundle('old', null))).toBe('added')
+    expect((await repo.getProgram('old'))?.colorFamily).toBe(1)
+    // Each restored program sees the ones restored before it
+    expect(await repo.importProgram(bundle('older', null))).toBe('added')
+    expect((await repo.getProgram('older'))?.colorFamily).toBe(2)
+    // A family in the file is kept as it is
+    expect(await repo.importProgram(bundle('newer', 0))).toBe('added')
+    expect((await repo.getProgram('newer'))?.colorFamily).toBe(0)
+  })
+})
+
+describe.skipIf(!nodeSqlite)('migration 11: program colour families (#209)', () => {
+  it('gives existing programs families in creation order, keeping every row and link', async () => {
+    const db = openTestDb()
+    for (const [i, sql] of MIGRATIONS.slice(0, 10).entries()) {
+      await db.execute(`${sql}PRAGMA user_version = ${i + 1};\n`)
+    }
+    // Made in the order b, c, d (same time as c, later id), a, e
+    const made: [string, number][] = [
+      ['a', 500],
+      ['b', 100],
+      ['c', 300],
+      ['d', 300],
+      ['e', 900],
+    ]
+    for (const [id, at] of made) {
+      await insertLegacyProgram(db, program(id, { createdAt: at, updatedAt: at + 1 }))
+    }
+    const before = createSqliteTrainingRepository(db)
+    await before.saveSession(session('s', 'a'))
+    await before.replaceSteps('s', [step('x', 's')])
+    await before.setSkipped('s', true)
+    await insertOldRun(db, 'r')
+    await db.run(`UPDATE runs SET session_id = 's' WHERE id = 'r'`)
+    const snapshot = await programSnapshot(before)
+
+    expect(await migrate(db)).toBe(11)
+    const after = createSqliteTrainingRepository(db)
+    const families = Object.fromEntries(
+      (await after.listPrograms()).map((p) => [p.id, p.colorFamily]),
+    )
+    expect(families).toEqual({ b: 0, c: 1, d: 2, a: 3, e: 0 })
+    // Nothing else moved, updatedAt included, so the backup key stays the same
+    const withoutFamily = (snap: typeof snapshot) =>
+      snap.map(({ program: { colorFamily: _f, ...rest }, ...more }) => ({ program: rest, ...more }))
+    expect(withoutFamily(await programSnapshot(after))).toEqual(withoutFamily(snapshot))
+    expect(await after.skippedSessionIds()).toEqual(['s'])
+    expect((await createSqliteRunRepository(db).getRun('r'))?.sessionId).toBe('s')
+    expect((await db.query('PRAGMA foreign_key_check;')).values).toEqual([])
+  })
+
+  it('runs on a phone without programs', async () => {
+    const db = openTestDb()
+    expect(await migrate(db)).toBe(11)
+    expect(await createSqliteTrainingRepository(db).listPrograms()).toEqual([])
   })
 })

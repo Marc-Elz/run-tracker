@@ -4,6 +4,7 @@
  * one not yet run is the one to do (#40), so a missed day needs no rescheduling.
  */
 import { formatMetres } from './format'
+import type { ColorFamily } from './trainingColors'
 
 export const SESSION_TYPES = [
   'easy',
@@ -55,6 +56,8 @@ export interface TrainingProgram {
   weeks: number
   /** Local calendar day "YYYY-MM-DD"; only used to show "week 3 of 10" */
   startDate: string | null
+  /** Its slot of the colour wheel on the heatmap and in History (#209) */
+  colorFamily: ColorFamily
   createdAt: number
   /** Changes on every write to the program, its sessions or their steps (the backup key uses it) */
   updatedAt: number
@@ -94,9 +97,14 @@ export interface SessionStep {
   span: number | null
 }
 
+/** A program as read from a backup: files made before #209 have no colour family (null) */
+export type ImportedProgram = Omit<TrainingProgram, 'colorFamily'> & {
+  colorFamily: ColorFamily | null
+}
+
 /** A program with everything in it, as written to and read from a backup */
 export interface ProgramBundle {
-  program: TrainingProgram
+  program: ImportedProgram
   sessions: ProgramSession[]
   steps: SessionStep[]
   /** Ids of the skipped sessions (#102); missing means none */

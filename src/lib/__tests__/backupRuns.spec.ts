@@ -249,6 +249,7 @@ describe('backup and restore of runs', () => {
       goal: null,
       weeks: 4,
       startDate: null,
+      colorFamily: 2,
       createdAt: 1,
       updatedAt: 1,
     })
