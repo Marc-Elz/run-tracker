@@ -238,6 +238,7 @@ textarea.input {
 }
 
 .swatches__btn {
+  position: relative;
   min-height: 3.5rem;
   padding: 0.5rem;
   border: 3px solid transparent;
@@ -254,6 +255,28 @@ textarea.input {
   height: 100%;
   min-height: 1.75rem;
   border-radius: 0.5rem;
+}
+
+/* How many other programs use this colour */
+.swatches__count {
+  position: absolute;
+  top: -0.5rem;
+  right: -0.4rem;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.35rem;
+  box-sizing: border-box;
+  border-radius: 0.75rem;
+  background: #f4f6f8;
+  color: #101418;
+  font-size: 0.85rem;
+  font-weight: 800;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+.swatches__shared {
+  color: #f4f6f8;
 }
 
 /* A session with a finished run */

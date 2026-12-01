@@ -11,6 +11,7 @@ import {
   COLOR_FAMILIES,
   COLOR_FAMILY_NAMES,
   familyRamp,
+  leastUsedFamily,
   type ColorFamily,
 } from '@/lib/trainingColors'
 
@@ -32,6 +33,22 @@ const form = ref<ProgramInput>({ name: '', goal: null, weeks: 8, startDate: null
 // Colour on the heatmap (#209); a new program starts on the least-used one
 const colorFamily = ref<ColorFamily>(0)
 const swatch = (family: ColorFamily) => `linear-gradient(90deg, ${familyRamp(family).join(', ')})`
+// The other programs and their colours, so a shared colour is a choice; null when not readable
+const others = ref<{ name: string; colorFamily: ColorFamily }[] | null>(null)
+const usersOf = (family: ColorFamily) =>
+  (others.value ?? []).filter((p) => p.colorFamily === family).map((p) => p.name)
+const swatchLabel = (family: ColorFamily) => {
+  const n = usersOf(family).length
+  if (n === 0) return COLOR_FAMILY_NAMES[family]
+  return `${COLOR_FAMILY_NAMES[family]}, used by ${n} other ${n === 1 ? 'program' : 'programs'}`
+}
+const sharedText = computed(() => {
+  if (others.value === null) return null
+  const names = usersOf(colorFamily.value)
+  return names.length === 0
+    ? 'No other program uses this colour.'
+    : `Also used by ${names.join(', ')}.`
+})
 const sessionCount = ref(0)
 // Runs done for this program's sessions; null when they could not be counted
 const runCount = ref<number | null>(null)
@@ -45,14 +62,24 @@ useBackInterceptor(confirming, () => {
   if (!deleting.value) confirming.value = false
 })
 
+/** The other programs, for the colour row; failing here only hides who shares a colour */
+async function loadOthers() {
+  try {
+    const all = await training.listPrograms()
+    others.value = all
+      .filter((p) => p.id !== id.value)
+      .map((p) => ({ name: p.name, colorFamily: p.colorFamily }))
+  } catch (err) {
+    console.warn('[db] could not read the programs for the colours', err)
+    others.value = null
+  }
+}
+
 async function load() {
   if (!id.value) {
-    try {
-      colorFamily.value = await training.suggestedFamily()
-    } catch (err) {
-      // Only the preselected colour is lost; blue stays picked
-      console.warn('[db] could not read the programs for a colour', err)
-    }
+    await loadOthers()
+    // A new program starts on the least-used colour; blue when the programs can't be read
+    if (others.value) colorFamily.value = leastUsedFamily(others.value.map((p) => p.colorFamily))
     return
   }
   state.value = 'loading'
@@ -65,6 +92,7 @@ async function load() {
     const { name, goal, weeks, startDate } = program
     form.value = { name, goal, weeks, startDate }
     colorFamily.value = program.colorFamily
+    await loadOthers()
     const sessions = await training.listSessions(id.value)
     sessionCount.value = sessions.length
     state.value = 'ready'
@@ -231,13 +259,19 @@ onMounted(load)
             class="swatches__btn"
             :class="{ 'swatches__btn--on': f === colorFamily }"
             :aria-checked="f === colorFamily"
-            :aria-label="COLOR_FAMILY_NAMES[f]"
+            :aria-label="swatchLabel(f)"
             :disabled="saving"
             @click="colorFamily = f"
           >
             <span class="swatches__ramp" :style="{ background: swatch(f) }" />
+            <span v-if="usersOf(f).length > 0" class="swatches__count" aria-hidden="true">
+              {{ usersOf(f).length }}
+            </span>
           </button>
         </div>
+        <p v-if="sharedText" class="hint swatches__shared" aria-live="polite">
+          {{ sharedText }}
+        </p>
         <p class="hint">Its routes on the heatmap, light to dark from first to last session.</p>
 
         <p v-if="error" class="field-error" role="alert">{{ error }}</p>
