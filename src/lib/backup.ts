@@ -10,11 +10,13 @@ import {
   STEP_KINDS,
   TARGET_KINDS,
   dayNumber,
+  type ImportedProgram,
   type ProgramBundle,
   type ProgramSession,
   type SessionStep,
   type TrainingProgram,
 } from '@/lib/training'
+import { isColorFamily } from '@/lib/trainingColors'
 
 /**
  * The backup file, version 2. One JSON object:
@@ -29,7 +31,9 @@ import {
  * are its auto-pauses, written only when it has some; missing reads as none. A program's `skipped`
  * (#102) lists its skipped session ids; files made before it have none, which reads as no skips.
  * A run's `recordingLostAt` (#81) marks where recording stopped early; files made before it have
- * none, which reads as null, and older apps ignore it.
+ * none, which reads as null, and older apps ignore it. A program's `colorFamily` (#209, 0..3) is
+ * its colour on the heatmap; it is always written, and a missing or invalid one reads as null,
+ * which the restore turns into the least-used family on the phone. Older apps ignore it.
  * Version 1 is the same without `programs`, and is
  * still read. The sync to the
  * home server (#24) builds on this format, so a change that old files cannot satisfy needs a new
@@ -241,9 +245,9 @@ function obeys<T>(check: () => T): T | null {
   }
 }
 
-function toProgram(raw: unknown): TrainingProgram | null {
+function toProgram(raw: unknown): ImportedProgram | null {
   if (!isObject(raw)) return null
-  const { id, name, goal, weeks, startDate, createdAt, updatedAt } = raw
+  const { id, name, goal, weeks, startDate, createdAt, updatedAt, colorFamily } = raw
   if (!isId(id) || !isText(name) || !isTextOrNull(goal) || !isWhole(weeks, 1)) return null
   if (startDate !== null && (typeof startDate !== 'string' || dayNumber(startDate) === null)) {
     return null
@@ -251,10 +255,11 @@ function toProgram(raw: unknown): TrainingProgram | null {
   if (!isNumber(createdAt) || !isNumber(updatedAt)) return null
   // The same rules as a program entered in the app (weeks, lengths, trimming)
   const checked = obeys(() => checkProgram({ name, goal, weeks, startDate }))
-  return checked && { id, ...checked, createdAt, updatedAt }
+  const family = isColorFamily(colorFamily) ? colorFamily : null
+  return checked && { id, ...checked, colorFamily: family, createdAt, updatedAt }
 }
 
-function toSession(raw: unknown, program: TrainingProgram): ProgramSession | null {
+function toSession(raw: unknown, program: ImportedProgram): ProgramSession | null {
   if (!isObject(raw)) return null
   const { id, programId, week, position, type, title, notes } = raw
   if (!isId(id) || programId !== program.id) return null

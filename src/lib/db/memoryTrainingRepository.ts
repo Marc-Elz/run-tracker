@@ -1,5 +1,5 @@
 import type { ProgramBundle, ProgramSession, SessionStep, TrainingProgram } from '@/lib/training'
-import { nextUpdatedAt, type TrainingRepository } from './trainingRepository'
+import { nextUpdatedAt, withFamily, type TrainingRepository } from './trainingRepository'
 
 const bySessionOrder = (a: ProgramSession, b: ProgramSession) =>
   a.week - b.week || a.position - b.position
@@ -52,6 +52,11 @@ export function createMemoryTrainingRepository(): TrainingRepository {
     },
     async listSessions(programId) {
       return sessionsOf(programId).map((s) => ({ ...s }))
+    },
+    async listAllSessions() {
+      return [...sessions.values()]
+        .sort((a, b) => a.programId.localeCompare(b.programId) || bySessionOrder(a, b))
+        .map((s) => ({ ...s }))
     },
     async getSession(id) {
       const session = sessions.get(id)
@@ -117,8 +122,8 @@ export function createMemoryTrainingRepository(): TrainingRepository {
           return bundle
         })
     },
-    async importProgram({ program, sessions: imported, steps: importedSteps, skipped = [] }) {
-      if (programs.has(program.id)) return 'exists'
+    async importProgram({ program: raw, sessions: imported, steps: importedSteps, skipped = [] }) {
+      if (programs.has(raw.id)) return 'exists'
       const stepIds = new Set([...steps.values()].flat().map((s) => s.id))
       if (
         imported.some((s) => sessions.has(s.id)) ||
@@ -126,7 +131,10 @@ export function createMemoryTrainingRepository(): TrainingRepository {
       ) {
         return 'clash'
       }
-      programs.set(program.id, { ...program })
+      const program = await withFamily(raw, async () =>
+        [...programs.values()].map((p) => p.colorFamily),
+      )
+      programs.set(program.id, program)
       for (const s of imported) {
         sessions.set(s.id, { ...s })
         steps.set(

@@ -1,6 +1,7 @@
 import type { SqlConnection } from '../migrations'
 
 import type { TrainingRepository } from '../trainingRepository'
+import type { TrainingProgram } from '@/lib/training'
 
 type NodeSqlite = typeof import('node:sqlite')
 
@@ -63,4 +64,16 @@ export async function programSnapshot(repo: TrainingRepository) {
     out.push({ program, sessions, steps })
   }
   return out
+}
+
+/**
+ * A program as a database from before migration 11 holds it: today's repository also writes
+ * `color_family` (#209), which such a schema does not have yet
+ */
+export async function insertLegacyProgram(db: SqlConnection, p: TrainingProgram) {
+  await db.run(
+    `INSERT INTO training_programs (id, name, goal, weeks, start_date, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    [p.id, p.name, p.goal, p.weeks, p.startDate, p.createdAt, p.updatedAt],
+  )
 }
