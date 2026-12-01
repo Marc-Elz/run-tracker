@@ -5,12 +5,15 @@ import {
   filterOptions,
   filterRuns,
   isColorFamily,
+  isFiltered,
   leastUsedFamily,
+  NO_FILTER,
   NO_PROGRAM,
   NO_PROGRAM_COLOR,
   oklchToHex,
   runColors,
   sessionColor,
+  toggled,
   type ColorFamily,
 } from '../trainingColors'
 
@@ -152,15 +155,38 @@ describe('runColors', () => {
   describe('filter', () => {
     const ids = ['r1', 'r2', 'r3', 'redo', 'rest', 'q1', 'free', 'deleted', 'orphaned']
 
-    it('keeps everything, one program, one session type or the runs without a program', () => {
-      expect(filterRuns(ids, colors, { kind: 'all' })).toEqual(ids)
-      expect(filterRuns(ids, colors, { kind: 'program', id: 'q' })).toEqual(['q1'])
-      expect(filterRuns(ids, colors, { kind: 'type', type: 'easy' })).toEqual(['r1', 'redo'])
-      expect(filterRuns(ids, colors, { kind: 'none' })).toEqual(['free', 'deleted', 'orphaned'])
+    const only = (programs: (string | null)[], types: SessionType[] = []) =>
+      filterRuns(ids, colors, { programs, types })
+
+    it('keeps everything without a filter', () => {
+      expect(filterRuns(ids, colors, NO_FILTER)).toEqual(ids)
+      expect(isFiltered(NO_FILTER)).toBe(false)
+      expect(isFiltered({ programs: [], types: ['easy'] })).toBe(true)
+    })
+
+    it('keeps the runs of any of the programs, "No program" included', () => {
+      expect(only(['q'])).toEqual(['q1'])
+      expect(only(['q', 'p'])).toEqual(['r1', 'r2', 'r3', 'redo', 'rest', 'q1'])
+      expect(only([null])).toEqual(['free', 'deleted', 'orphaned'])
+      expect(only(['q', null])).toEqual(['q1', 'free', 'deleted', 'orphaned'])
+    })
+
+    it('keeps the runs of any of the types, and combines types with programs', () => {
+      expect(only([], ['easy'])).toEqual(['r1', 'redo'])
+      expect(only([], ['easy', 'tempo'])).toEqual(['r1', 'redo', 'q1'])
+      expect(only(['p'], ['easy', 'tempo'])).toEqual(['r1', 'redo'])
+      // Runs without a program have no type, so a type filter leaves them out
+      expect(only([null], ['easy'])).toEqual([])
     })
 
     it('counts a run it has no colour for as "No program"', () => {
-      expect(filterRuns(['unknown'], colors, { kind: 'none' })).toEqual(['unknown'])
+      expect(filterRuns(['unknown'], colors, { programs: [null], types: [] })).toEqual(['unknown'])
+    })
+
+    it('adds an item to a list or takes it out', () => {
+      expect(toggled(['a'], 'b')).toEqual(['a', 'b'])
+      expect(toggled(['a', 'b'], 'a')).toEqual(['b'])
+      expect(toggled<string | null>([], null)).toEqual([null])
     })
 
     it('only offers choices that keep runs', () => {

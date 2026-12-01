@@ -237,41 +237,105 @@ describe('HeatmapView training colours (#209)', () => {
     expect(map(again).attributes('data-mode')).toBe('training')
   })
 
-  it('filters to a program, a session type or no program, and shows them all again next time', async () => {
+  it('filters by any programs and any session types, combined, and shows all again next time', async () => {
     await setup()
+    const training = useTrainingStore()
+    const ten = await training.createProgram(
+      { name: 'Ten K', goal: null, weeks: 1, startDate: null },
+      3,
+    )
+    // A program without runs is not offered
+    await training.saveSession(ten, { week: 1, type: 'tempo', title: '', notes: null })
     const wrapper = await mountView()
-    const pick = async (name: string) => {
-      await wrapper.find('.tool').trigger('click')
-      const option = wrapper.findAll('.option').find((o) => o.text().startsWith(name))!
-      await option.trigger('click')
-    }
-    expect(wrapper.find('.count').text()).toBe('3 runs')
+    const option = (name: string) =>
+      wrapper.findAll('.option').find((o) => o.find('.option__name').text() === name)!
+    const order = () => map(wrapper).attributes('data-order')
+    const chips = () => wrapper.findAll('.chip').map((c) => c.text())
 
-    await pick('Half')
-    expect(map(wrapper).attributes('data-order')).toBe('a,b')
-    expect(wrapper.find('.count').text()).toBe('2 of 3 runs')
-    expect(wrapper.find('.tool__value').text()).toContain('Half')
-    expect(wrapper.find('.sheet').exists()).toBe(false)
-
-    await pick('Long')
-    expect(map(wrapper).attributes('data-order')).toBe('b')
-    await pick('No program')
-    expect(map(wrapper).attributes('data-order')).toBe('c')
-    expect(wrapper.find('.count').text()).toBe('1 of 3 runs')
-
-    // Only choices with runs: no Tempo, no empty program
+    expect(wrapper.find('.chips').exists()).toBe(false)
+    expect(wrapper.find('.tool__value').text()).toContain('All runs')
     await wrapper.find('.tool').trigger('click')
+    // Only choices with runs: no Tempo, no program without runs
     expect(wrapper.findAll('.option').map((o) => o.find('.option__name').text())).toEqual([
-      'All runs',
+      'All programs',
       'Half',
       'No program',
+      'All types',
       'Easy',
       'Long',
     ])
 
+    // Several picks in one go: the sheet stays open until Done
+    await option('Half').trigger('click')
+    await option('No program').trigger('click')
+    expect(wrapper.find('.sheet').exists()).toBe(true)
+    expect(order()).toBe('c,a,b')
+    await option('Long').trigger('click')
+    expect(order()).toBe('b')
+    expect(wrapper.find('.count').text()).toBe('1 of 3 runs')
+    expect(option('Half').attributes('aria-pressed')).toBe('true')
+    expect(option('All programs').attributes('aria-pressed')).toBe('false')
+    await wrapper.find('.sheet .btn--primary').trigger('click')
+    expect(wrapper.find('.sheet').exists()).toBe(false)
+    expect(wrapper.find('.tool__value').text()).toContain('3 filters on')
+    expect(chips()).toEqual(['Half', 'No program', 'Long'])
+
+    // A chip removes only itself
+    await wrapper.findAll('.chip')[2]!.trigger('click')
+    expect(chips()).toEqual(['Half', 'No program'])
+    expect(order()).toBe('c,a,b')
+    await wrapper.findAll('.chip')[1]!.trigger('click')
+    expect(order()).toBe('a,b')
+    expect(wrapper.find('.count').text()).toBe('2 of 3 runs')
+
+    // "All programs" clears that group
+    await wrapper.find('.tool').trigger('click')
+    await option('All programs').trigger('click')
+    expect(order()).toBe('c,a,b')
+    expect(wrapper.find('.chips').exists()).toBe(false)
+
     wrapper.unmount()
     const again = await mountView()
     expect(map(again).attributes('data-order')).toBe('c,a,b')
+  })
+
+  it('folds the chips into one line and opens them again', async () => {
+    await setup()
+    const wrapper = await mountView()
+    await wrapper.find('.tool').trigger('click')
+    const option = (name: string) =>
+      wrapper.findAll('.option').find((o) => o.find('.option__name').text() === name)!
+    await option('Half').trigger('click')
+    await option('Easy').trigger('click')
+    await wrapper.find('.sheet .btn--primary').trigger('click')
+
+    await wrapper.find('.chips__fold').trigger('click')
+    expect(wrapper.findAll('.chip')).toHaveLength(1)
+    expect(wrapper.find('.chip--summary').text()).toBe('2 filters on: Half, Easy')
+    await wrapper.find('.chip--summary').trigger('click')
+    expect(wrapper.findAll('.chip').map((c) => c.text())).toEqual(['Half', 'Easy'])
+
+    // Open again on the next visit, with no filter
+    await wrapper.find('.chips__fold').trigger('click')
+    wrapper.unmount()
+    const again = await mountView()
+    expect(again.find('.chips').exists()).toBe(false)
+  })
+
+  it('says so when no run matches, and shows all again in one tap', async () => {
+    await setup()
+    const wrapper = await mountView()
+    await wrapper.find('.tool').trigger('click')
+    const option = (name: string) =>
+      wrapper.findAll('.option').find((o) => o.find('.option__name').text() === name)!
+    await option('No program').trigger('click')
+    await option('Easy').trigger('click')
+    expect(map(wrapper).attributes('data-order')).toBe('')
+    expect(wrapper.find('.nomatch').text()).toContain('No runs match these filters')
+    await wrapper.find('.sheet .btn--primary').trigger('click')
+    await wrapper.find('.nomatch .btn').trigger('click')
+    expect(map(wrapper).attributes('data-order')).toBe('c,a,b')
+    expect(wrapper.find('.nomatch').exists()).toBe(false)
   })
 
   it('names the program, week, session and type of the tapped run', async () => {
@@ -290,7 +354,7 @@ describe('HeatmapView training colours (#209)', () => {
     await wrapper.find('.tool').trigger('click')
     await wrapper
       .findAll('.option')
-      .find((o) => o.text().startsWith('Half'))!
+      .find((o) => o.find('.option__name').text() === 'Half')!
       .trigger('click')
     expect(wrapper.find('.card').exists()).toBe(false)
   })

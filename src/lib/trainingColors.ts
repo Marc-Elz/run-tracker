@@ -134,24 +134,31 @@ export function runColors(
   return new Map(runs.map((r) => [r.id, (r.sessionId && bySession.get(r.sessionId)) || NO_PROGRAM]))
 }
 
-export type RunFilter =
-  | { kind: 'all' }
-  | { kind: 'program'; id: string }
-  | { kind: 'type'; type: SessionType }
-  | { kind: 'none' }
+/**
+ * The heatmap filter: programs (null is "No program") and session types. Within a list any
+ * match counts, and the two lists combine: programs [a, b] with types [long] keeps the long
+ * runs of a and b. An empty list leaves that side open, so the empty filter keeps every run.
+ */
+export interface RunFilter {
+  programs: readonly (string | null)[]
+  types: readonly SessionType[]
+}
+
+export const NO_FILTER: RunFilter = { programs: [], types: [] }
+
+export const isFiltered = (filter: RunFilter) =>
+  filter.programs.length > 0 || filter.types.length > 0
 
 export function matchesFilter(color: RunColor, filter: RunFilter): boolean {
-  switch (filter.kind) {
-    case 'all':
-      return true
-    case 'program':
-      return color.programId === filter.id
-    case 'type':
-      return color.programId !== null && color.type === filter.type
-    case 'none':
-      return color.programId === null
-  }
+  const program = filter.programs.length === 0 || filter.programs.includes(color.programId)
+  const type =
+    filter.types.length === 0 || (color.type !== null && filter.types.includes(color.type))
+  return program && type
 }
+
+/** The list with `item` added, or taken out when it is there */
+export const toggled = <T>(list: readonly T[], item: T): T[] =>
+  list.includes(item) ? list.filter((x) => x !== item) : [...list, item]
 
 /** The ids of the runs the filter keeps, in their given order; a run without a colour is "No program" */
 export const filterRuns = (

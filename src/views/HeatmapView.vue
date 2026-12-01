@@ -16,14 +16,17 @@ import {
 } from '@/lib/format'
 import { paceSecPerKm } from '@/lib/runStats'
 import { heatmapMode, setHeatmapMode } from '@/lib/settings'
-import { SESSION_TYPE_LABELS, type ProgramSummary } from '@/lib/training'
+import { SESSION_TYPE_LABELS, type ProgramSummary, type SessionType } from '@/lib/training'
 import {
   familyRamp,
   filterOptions,
   filterRuns,
+  isFiltered,
+  NO_FILTER,
   NO_PROGRAM,
   NO_PROGRAM_COLOR,
   runColors,
+  toggled,
   type ColorFamily,
   type RunColor,
   type RunFilter,
@@ -48,8 +51,10 @@ const failed = ref(0)
 const programs = ref<ProgramSummary[]>([])
 const colors = ref<Map<string, RunColor> | null>(null)
 // Not remembered: a filter left on would hide runs the next time
-const filter = ref<RunFilter>({ kind: 'all' })
+const filter = ref<RunFilter>(NO_FILTER)
 const sheetOpen = ref(false)
+// The chips of the active filter, or one summary line when folded; open again on every visit
+const chipsOpen = ref(true)
 const legendOpen = ref(true)
 
 const mode = computed(() => (colors.value ? heatmapMode.value : 'heat'))
@@ -71,13 +76,28 @@ const legend = computed(() =>
   colors.value ? filterOptions([...shownIds.value], colors.value, programs.value) : null,
 )
 
+const filtered = computed(() => isFiltered(filter.value))
+// One chip per pick, programs first; each removes only itself
+const chips = computed(() => [
+  ...filter.value.programs.map((id) => ({
+    key: `p-${id ?? 'none'}`,
+    label: id === null ? 'No program' : programName(id),
+    remove: () => toggleProgram(id),
+  })),
+  ...filter.value.types.map((type) => ({
+    key: `t-${type}`,
+    label: SESSION_TYPE_LABELS[type],
+    remove: () => toggleType(type),
+  })),
+])
 const filterText = computed(() => {
-  const f = filter.value
-  if (f.kind === 'all') return 'All runs'
-  if (f.kind === 'none') return 'No program'
-  if (f.kind === 'type') return SESSION_TYPE_LABELS[f.type]
-  return programName(f.id)
+  const n = chips.value.length
+  if (n === 0) return 'All runs'
+  return n === 1 ? '1 filter on' : `${n} filters on`
 })
+const chipsSummary = computed(
+  () => `${filterText.value}: ${chips.value.map((c) => c.label).join(', ')}`,
+)
 const countText = computed(() => {
   const total = overviews.value.length
   const n = shown.value.length
@@ -85,7 +105,15 @@ const countText = computed(() => {
   return n === total ? `${total} ${unit}` : `${n} of ${total} ${unit}`
 })
 
-const isFilter = (f: RunFilter) => JSON.stringify(f) === JSON.stringify(filter.value)
+const hasProgram = (id: string | null) => filter.value.programs.includes(id)
+const hasType = (type: SessionType) => filter.value.types.includes(type)
+const toggleProgram = (id: string | null) =>
+  (filter.value = { ...filter.value, programs: toggled(filter.value.programs, id) })
+const toggleType = (type: SessionType) =>
+  (filter.value = { ...filter.value, types: toggled(filter.value.types, type) })
+const allPrograms = () => (filter.value = { ...filter.value, programs: [] })
+const allTypes = () => (filter.value = { ...filter.value, types: [] })
+const clearFilter = () => (filter.value = NO_FILTER)
 const gradient = (family: ColorFamily) => `linear-gradient(90deg, ${familyRamp(family).join(', ')})`
 function programName(id: string | null) {
   return programs.value.find((p) => p.id === id)?.name ?? 'Program'
@@ -116,7 +144,8 @@ async function loadRoutes() {
   load.value = { state: 'loading' }
   progress.value = null
   picked.value = []
-  filter.value = { kind: 'all' }
+  filter.value = NO_FILTER
+  chipsOpen.value = true
   try {
     const result = await run.loadOverviews((done, total) => (progress.value = { done, total }))
     runs.value = new Map(result.runs.map((r) => [r.id, r]))
@@ -147,11 +176,6 @@ function step(by: number) {
 
 function openRun() {
   if (selectedId.value) void router.push({ name: 'run-summary', params: { id: selectedId.value } })
-}
-
-function pickFilter(f: RunFilter) {
-  filter.value = f
-  sheetOpen.value = false
 }
 
 // A run the filter hides can't stay selected
@@ -202,6 +226,10 @@ onMounted(loadRoutes)
           :colors="lineColors"
           @tap="onTap"
         />
+        <section v-if="shown.length === 0" class="nomatch" role="status">
+          <p>No runs match these filters</p>
+          <button class="btn" @click="clearFilter()">Show all runs</button>
+        </section>
         <div class="overlays">
           <p v-if="failed > 0" class="skipped" role="status">
             {{ failed }} {{ failed === 1 ? 'run' : 'runs' }} could not be drawn
@@ -262,10 +290,48 @@ onMounted(loadRoutes)
       </template>
     </div>
 
+    <section
+      v-if="load.state === 'ready' && colors && filtered"
+      class="chips"
+      aria-label="Active filters"
+    >
+      <template v-if="chipsOpen">
+        <div class="chips__list">
+          <button
+            v-for="c in chips"
+            :key="c.key"
+            class="chip"
+            :aria-label="`Remove filter ${c.label}`"
+            @click="c.remove()"
+          >
+            {{ c.label }}
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <button class="chips__fold" aria-label="Fold the filters" @click="chipsOpen = false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+        </button>
+      </template>
+      <button
+        v-else
+        class="chip chip--summary"
+        aria-label="Show the filters"
+        @click="chipsOpen = true"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+        <span class="chip__text">{{ chipsSummary }}</span>
+      </button>
+    </section>
+
     <footer v-if="load.state === 'ready' && overviews.length > 0" class="tools">
       <template v-if="colors">
-        <button class="tool" aria-haspopup="dialog" @click="sheetOpen = true">
-          <span class="tool__label">Show</span>
+        <button
+          class="tool"
+          :class="{ 'tool--on': filtered }"
+          aria-haspopup="dialog"
+          @click="sheetOpen = true"
+        >
+          <span class="tool__label">Filter</span>
           <span class="tool__value">{{ filterText }} ▾</span>
         </button>
         <div class="segment" role="group" aria-label="Route colours">
@@ -289,25 +355,22 @@ onMounted(loadRoutes)
     </footer>
 
     <div v-if="sheetOpen && options" class="backdrop" @click.self="sheetOpen = false">
-      <div class="sheet" role="dialog" aria-modal="true" aria-label="Show runs">
-        <h2>Show</h2>
+      <div class="sheet" role="dialog" aria-modal="true" aria-label="Filter runs">
+        <h2>Filter runs</h2>
         <ul class="options">
+          <li class="options__heading">Program</li>
           <li>
             <button
               class="option"
-              :aria-pressed="isFilter({ kind: 'all' })"
-              @click="pickFilter({ kind: 'all' })"
+              :aria-pressed="filter.programs.length === 0"
+              @click="allPrograms()"
             >
-              <span class="option__name">All runs</span>
+              <span class="option__name">All programs</span>
               <span class="option__count">{{ overviews.length }}</span>
             </button>
           </li>
           <li v-for="p in options.programs" :key="p.id">
-            <button
-              class="option"
-              :aria-pressed="isFilter({ kind: 'program', id: p.id })"
-              @click="pickFilter({ kind: 'program', id: p.id })"
-            >
+            <button class="option" :aria-pressed="hasProgram(p.id)" @click="toggleProgram(p.id)">
               <span class="option__name">
                 <span class="swatch" :style="{ background: gradient(p.family) }" />
                 {{ p.name }}
@@ -316,11 +379,7 @@ onMounted(loadRoutes)
             </button>
           </li>
           <li v-if="options.none > 0">
-            <button
-              class="option"
-              :aria-pressed="isFilter({ kind: 'none' })"
-              @click="pickFilter({ kind: 'none' })"
-            >
+            <button class="option" :aria-pressed="hasProgram(null)" @click="toggleProgram(null)">
               <span class="option__name">
                 <span class="swatch" :style="{ background: NO_PROGRAM_COLOR }" />
                 No program
@@ -328,19 +387,23 @@ onMounted(loadRoutes)
               <span class="option__count">{{ options.none }}</span>
             </button>
           </li>
-          <li v-if="options.types.length > 0" class="options__heading">Session type</li>
-          <li v-for="t in options.types" :key="t.type">
-            <button
-              class="option"
-              :aria-pressed="isFilter({ kind: 'type', type: t.type })"
-              @click="pickFilter({ kind: 'type', type: t.type })"
-            >
-              <span class="option__name">{{ t.label }}</span>
-              <span class="option__count">{{ t.count }}</span>
-            </button>
-          </li>
+          <template v-if="options.types.length > 0">
+            <li class="options__heading">Session type</li>
+            <li>
+              <button class="option" :aria-pressed="filter.types.length === 0" @click="allTypes()">
+                <span class="option__name">All types</span>
+                <span class="option__count">{{ overviews.length }}</span>
+              </button>
+            </li>
+            <li v-for="t in options.types" :key="t.type">
+              <button class="option" :aria-pressed="hasType(t.type)" @click="toggleType(t.type)">
+                <span class="option__name">{{ t.label }}</span>
+                <span class="option__count">{{ t.count }}</span>
+              </button>
+            </li>
+          </template>
         </ul>
-        <button class="btn" @click="sheetOpen = false">Close</button>
+        <button class="btn btn--primary" @click="sheetOpen = false">Done · {{ countText }}</button>
       </div>
     </div>
   </main>
@@ -567,6 +630,110 @@ onMounted(loadRoutes)
   border-radius: 0.3rem;
 }
 
+.nomatch {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 0 1.5rem;
+  color: #c9d1d9;
+  font-size: 1.1rem;
+  text-align: center;
+  pointer-events: none;
+}
+
+.nomatch p {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border-radius: 0.75rem;
+  background: rgb(26 32 39 / 0.92);
+}
+
+.nomatch .btn {
+  pointer-events: auto;
+}
+
+/* The active filter (#209): one chip per pick, or one folded line */
+.chips {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.6rem 0.75rem 0;
+  background: #101418;
+}
+
+.chip,
+.chips__fold {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  border: 0;
+  border-radius: 1.4rem;
+  color: #f4f6f8;
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.chip {
+  padding: 0 0.6rem 0 1rem;
+  background: #1d3a5f;
+  box-shadow: inset 0 0 0 2px #2f7de1;
+}
+
+.chip svg,
+.chips__fold svg {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chips__list {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.chips__fold {
+  flex: none;
+  justify-content: center;
+  min-width: 2.75rem;
+  background: #2a2f36;
+  color: #c9d1d9;
+}
+
+.chip--summary {
+  width: 100%;
+  min-width: 0;
+  padding: 0 1rem;
+  text-align: left;
+}
+
+.chip__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool--on {
+  background: #1d3a5f;
+  box-shadow: inset 0 0 0 2px #2f7de1;
+}
+
+.tool--on .tool__label {
+  color: #a9d1ff;
+}
+
 .tools {
   display: flex;
   align-items: stretch;
@@ -689,6 +856,19 @@ onMounted(loadRoutes)
   color: #f4f6f8;
   font-size: 1.1rem;
   text-align: left;
+}
+
+/* A ✓ after the count; kept as room when unticked, so the counts line up */
+.option__count::after {
+  content: '✓';
+  margin-left: 0.6rem;
+  visibility: hidden;
+  color: #6fb3ff;
+  font-weight: 800;
+}
+
+.option[aria-pressed='true'] .option__count::after {
+  visibility: visible;
 }
 
 .option[aria-pressed='true'] {
