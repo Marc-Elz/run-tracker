@@ -53,6 +53,35 @@ describe('step', () => {
 })
 
 describe('summarizeTrack', () => {
+  // Position in metres due north, for walking speeds
+  const walkAt = (seconds: number, meters: number): TrackPoint => at(seconds, meters / M_PER_UNIT)
+
+  it('counts a slow walk at 0.9-1.1 m/s as moving time in full (#195)', () => {
+    // A fix every 6 s, alternating 5.4 m (0.9 m/s) and 6.6 m (1.1 m/s), for a minute
+    let meters = 0
+    const walk = Array.from({ length: 11 }, (_, i) => {
+      if (i > 0) meters += i % 2 ? 5.4 : 6.6
+      return walkAt(i * 6, meters)
+    })
+    const { distanceM, movingMs } = summarizeTrack([walk])
+    expect(distanceM).toBeCloseTo(60, 0)
+    expect(movingMs).toBe(60_000)
+  })
+
+  it('adds no moving time for drift or for the step that ends a long stand (#195)', () => {
+    // 6 m in 15 s (0.4 m/s) of drift, a 30 s stand then 5.5 m on, then walking at 1 m/s
+    const track = [
+      walkAt(0, 0),
+      walkAt(15, 6),
+      walkAt(45, 11.5),
+      walkAt(51, 17.5),
+      walkAt(57, 23.5),
+    ]
+    const { distanceM, movingMs } = summarizeTrack([track])
+    expect(distanceM).toBeCloseTo(23.5, 0)
+    expect(movingMs).toBe(12_000)
+  })
+
   it('is zero for no points or a single point', () => {
     expect(summarizeTrack([])).toEqual({ distanceM: 0, movingMs: 0 })
     expect(summarizeTrack([[]])).toEqual({ distanceM: 0, movingMs: 0 })
