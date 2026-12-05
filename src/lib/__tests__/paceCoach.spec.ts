@@ -3,10 +3,15 @@ import type { RunStep } from '../stepProgress'
 import {
   PACE_PHRASES,
   addSample,
+  initPaceCoachState,
   nextPaceCue,
   paceTarget,
+  readingScale,
+  restartWindow,
+  sumReading,
   windowSpeed,
   type PaceCoachState,
+  type PaceFloors,
   type PacePhrase,
 } from '../paceCoach'
 
@@ -26,6 +31,9 @@ const runStep = (over: Partial<RunStep> = {}): RunStep => ({
   ...over,
 })
 
+/** The run floor most tests use, and no walk floor */
+const NO_WALK: PaceFloors = { run: 540, walk: null }
+
 /** A stretch of the run: this many seconds at this pace (s/km); null stands still */
 type Leg = [seconds: number, pace: number | null]
 
@@ -35,7 +43,7 @@ type Leg = [seconds: number, pace: number | null]
  */
 function drive(
   legs: Leg[],
-  opts: { step?: RunStep; slowest?: number; speakingAt?: (s: number) => boolean } = {},
+  opts: { step?: RunStep; floors?: Partial<PaceFloors>; speakingAt?: (s: number) => boolean } = {},
 ) {
   const step = opts.step ?? runStep()
   let state: PaceCoachState | null = null
@@ -50,7 +58,7 @@ function drive(
         state,
         step,
         { elapsedMs: t * 1000, distanceM: d },
-        opts.slowest ?? 540,
+        { ...NO_WALK, ...opts.floors },
         opts.speakingAt?.(t) ?? false,
       )
       state = result.state
@@ -62,24 +70,38 @@ function drive(
 
 describe('paceTarget', () => {
   it('uses the step range, a single pace as both ends', () => {
-    expect(paceTarget(runStep(), 540)).toEqual({ fast: 330, slow: 360 })
-    expect(paceTarget(runStep({ paceMin: 330, paceMax: null }), 540)).toEqual({
+    expect(paceTarget(runStep(), NO_WALK)).toEqual({ fast: 330, slow: 360 })
+    expect(paceTarget(runStep({ paceMin: 330, paceMax: null }), NO_WALK)).toEqual({
       fast: 330,
       slow: 330,
     })
   })
 
   it('gives a run step without a pace only a slow end: the slowest run pace', () => {
-    expect(paceTarget(runStep({ paceMin: null, paceMax: null }), 600)).toEqual({
-      fast: null,
-      slow: 600,
-    })
+    expect(paceTarget(runStep({ paceMin: null, paceMax: null }), { run: 600, walk: null })).toEqual(
+      {
+        fast: null,
+        slow: 600,
+      },
+    )
   })
 
-  it('never coaches warm-up, walk, recovery or cool-down, even with a pace', () => {
-    for (const kind of ['warmup', 'walk', 'recovery', 'cooldown'] as const) {
-      expect(paceTarget(runStep({ kind }), 540)).toBeNull()
+  it('never coaches warm-up, recovery or cool-down, even with a pace', () => {
+    for (const kind of ['warmup', 'recovery', 'cooldown'] as const) {
+      expect(paceTarget(runStep({ kind }), { run: 540, walk: 600 })).toBeNull()
     }
+  })
+
+  it('gives a walk step without a pace the walk floor, or nothing when there is none (#153)', () => {
+    const walk = runStep({ kind: 'walk', paceMin: null, paceMax: null })
+    expect(paceTarget(walk, { run: 540, walk: 630 })).toEqual({ fast: null, slow: 630 })
+    expect(paceTarget(walk, NO_WALK)).toBeNull()
+  })
+
+  it('gives a walk step with its own pace that range, not the floor (#153)', () => {
+    const walk = runStep({ kind: 'walk', paceMin: 540, paceMax: 600 })
+    expect(paceTarget(walk, { run: 540, walk: 630 })).toEqual({ fast: 540, slow: 600 })
+    expect(paceTarget(walk, NO_WALK)).toEqual({ fast: 540, slow: 600 })
   })
 })
 
@@ -204,13 +226,13 @@ describe('nextPaceCue', () => {
 
   it('starts over on a new step, so the previous step pace never counts', () => {
     let state: PaceCoachState | null = null
-    const walk = runStep({ position: 0, kind: 'walk' })
+    const walk = runStep({ position: 0, kind: 'walk', paceMin: null, paceMax: null })
     for (let s = 1; s <= 60; s++) {
       state = nextPaceCue(
         state,
         walk,
         { elapsedMs: s * 1000, distanceM: s * 1.4 },
-        540,
+        NO_WALK,
         false,
       ).state
     }
@@ -219,7 +241,7 @@ describe('nextPaceCue', () => {
     let d = 84
     for (let s = 61; s <= 120; s++) {
       d += 1000 / 345
-      const r = nextPaceCue(state, run, { elapsedMs: s * 1000, distanceM: d }, 540, false)
+      const r = nextPaceCue(state, run, { elapsedMs: s * 1000, distanceM: d }, NO_WALK, false)
       state = r.state
       if (r.cue) said.push(s)
     }
@@ -231,7 +253,160 @@ describe('nextPaceCue', () => {
     expect(drive([[100, 300]], { step })).toEqual([]) // fast is fine
     expect(drive([[100, 500]], { step })).toEqual([]) // 8:20, under 9:00
     expect(drive([[50, 660]], { step })).toEqual([[25, 'faster']]) // 11:00, walking
-    expect(drive([[50, 660]], { step, slowest: 720 })).toEqual([])
+    expect(drive([[50, 660]], { step, floors: { run: 720 } })).toEqual([])
+  })
+
+  describe('walk steps (#153)', () => {
+    const walk = runStep({ kind: 'walk', paceMin: null, paceMax: null })
+    const floors = { walk: 630 } // 10:30
+
+    it('says "Walk faster" when a walk without a pace slows below the walk floor', () => {
+      expect(drive([[100, 570]], { step: walk, floors })).toEqual([]) // brisk 9:30
+      expect(drive([[100, 400]], { step: walk, floors })).toEqual([]) // no fast end
+      expect(drive([[170, 720]], { step: walk, floors })).toEqual([
+        [25, 'walkFaster'],
+        [85, 'walkFaster'],
+        [145, 'walkFaster'],
+      ])
+      const said = drive(
+        [
+          [50, 720],
+          [80, 570],
+        ],
+        { step: walk, floors },
+      )
+      expect(said.map(([, key]) => key)).toEqual(['walkFaster', 'onPace'])
+    })
+
+    it('stays quiet on a stop during a walk', () => {
+      expect(
+        drive(
+          [
+            [20, 720],
+            [60, null],
+            [15, 720],
+          ],
+          { step: walk, floors },
+        ),
+      ).toEqual([])
+    })
+
+    it('says nothing on a walk without a pace when there is no walk floor', () => {
+      expect(drive([[100, 900]], { step: walk })).toEqual([])
+    })
+
+    it('coaches a walk with its own pace against that range, and can say "Walk slower"', () => {
+      const ranged = runStep({ kind: 'walk', paceMin: 540, paceMax: 600 }) // 9:00-10:00
+      expect(drive([[50, 480]], { step: ranged, floors })).toEqual([[25, 'walkSlower']])
+      // 10:20 is under the 10:30 floor, but over the step's own 10:00 slow end
+      expect(drive([[50, 620]], { step: ranged, floors })).toEqual([[25, 'walkFaster']])
+      expect(drive([[50, 480]], { step: ranged })).toEqual([[25, 'walkSlower']])
+    })
+
+    /**
+     * One tick a second over `seconds`: walking at `mps`, which distance only counts in 5 m
+     * jumps, as on the phone, while the GPS speed reading is `reading` (m/s, null: none). On the
+     * phone the reading ran 3 to 20 % low against distance (PR #187)
+     */
+    function walkWithReadings(
+      legs: [seconds: number, reading: number | null, mps: number][],
+      step: RunStep = walk,
+      floor = 755,
+    ) {
+      let state: PaceCoachState | null = null
+      let t = 0
+      let d = 0
+      let walked = 0
+      const said: [number, PacePhrase, string][] = []
+      for (const [seconds, reading, mps] of legs) {
+        for (let i = 0; i < seconds; i++) {
+          t += 1
+          walked += mps
+          while (walked - d >= 5) d += 5
+          const input = {
+            elapsedMs: t * 1000,
+            distanceM: d,
+            ...(reading !== null && { speedMps: reading }),
+          }
+          const r = nextPaceCue(state, step, input, { run: 540, walk: floor }, false)
+          state = r.state
+          if (r.cue) said.push([t, r.cue.key, r.cue.source])
+        }
+      }
+      return said
+    }
+
+    it('stays quiet on a steady walk just under the floor', () => {
+      // On the phone (PR #187): a steady 1.35 m/s (12:21) against a 12:35 floor
+      expect(walkWithReadings([[120, 1.35, 1.35]])).toEqual([])
+    })
+
+    it('scales a low speed reading to distance, since the floor comes from distance', () => {
+      // On the phone (PR #187): walking 12:30 by distance against a 12:35 floor, while the
+      // reading said 13:42. Unscaled, that heard "Walk faster" every minute
+      expect(walkWithReadings([[180, 1.22, 1.33]])).toEqual([])
+      // The scale only follows the level: a real slowdown is still heard
+      const said = walkWithReadings([
+        [60, 1.22, 1.33],
+        [40, 0.95, 1.05], // 15:52 by distance
+      ])
+      expect(said.map(([, key, by]) => [key, by])).toEqual([['walkFaster', 'gps']])
+    })
+
+    it('says "Walk faster" when the reading slows to a stroll, and "Back on pace" after', () => {
+      const said = walkWithReadings([
+        [30, 1.35, 1.35],
+        [30, 1.1, 1.1], // 15:09
+        [30, 1.35, 1.35],
+      ])
+      expect(said.map(([, key, by]) => [key, by])).toEqual([
+        ['walkFaster', 'gps'],
+        ['onPace', 'gps'],
+      ])
+    })
+
+    it('stays quiet while slowing down to a stop', () => {
+      // Slowing for a crossing: the 15 s mean drops under 1 m/s before the stop is held
+      expect(
+        walkWithReadings([
+          [30, 1.35, 1.35],
+          [4, 0.9, 0.9],
+          [4, 0.5, 0],
+          [10, 0, 0],
+          [30, 1.35, 1.35],
+        ]),
+      ).toEqual([])
+    })
+
+    it('falls back to distance when the readings stop coming', () => {
+      expect(
+        walkWithReadings([
+          [30, 1.35, 1.35],
+          [60, null, 1],
+        ]).map(([, key, by]) => [key, by]),
+      ).toEqual([['walkFaster', 'distance']])
+    })
+
+    it('waits for the scale at the start of a walk step', () => {
+      // A slow start is not judged until 50 m of readings are in, about 40 s at 1.2 m/s
+      const said = walkWithReadings([[90, 1.1, 1.1]])
+      expect(said[0]![0]).toBeGreaterThanOrEqual(45)
+    })
+
+    it('keeps judging run steps by distance', () => {
+      const run = runStep({ paceMin: null, paceMax: null })
+      // A reading of 3 m/s (5:33) is ignored: 5 m every 2 s is 6:40, slower than the 6:00 floor
+      expect(walkWithReadings([[60, 3, 2.5]], run, 755).map(([, k]) => k)).toEqual([])
+      let state: PaceCoachState | null = null
+      let said: string | null = null
+      for (let t = 1; t <= 60; t++) {
+        const input = { elapsedMs: t * 1000, distanceM: Math.floor(t / 2) * 5, speedMps: 3 }
+        const r = nextPaceCue(state, run, input, { run: 360, walk: null }, false)
+        state = r.state
+        if (r.cue && !said) said = `${r.cue.key} ${r.cue.source}`
+      }
+      expect(said).toBe('faster distance')
+    })
   })
 
   it('coaches a 1-minute run step at a slow jog, where distance grows in 5 m steps', () => {
@@ -247,7 +422,7 @@ describe('nextPaceCue', () => {
     for (let s = 1; s <= 60; s++) {
       if (jumps.has(s)) d += 5.3
       const totals = { elapsedMs: s * 1000, distanceM: d }
-      const r = nextPaceCue(state, step, totals, 480, false)
+      const r = nextPaceCue(state, step, totals, { run: 480, walk: null }, false)
       state = r.state
       if (r.cue) said.push(s)
     }
@@ -271,7 +446,7 @@ describe('nextPaceCue', () => {
       if (s <= 40)
         d += 1000 / 600 // 10:00 first, for a "Faster"
       else if (jumps.has(s)) d += 6
-      const r = nextPaceCue(state, step, { elapsedMs: s * 1000, distanceM: d }, 540, false)
+      const r = nextPaceCue(state, step, { elapsedMs: s * 1000, distanceM: d }, NO_WALK, false)
       state = r.state
       if (r.cue) said.push([s, r.cue.key])
     }
@@ -286,7 +461,7 @@ describe('nextPaceCue', () => {
     const said: PacePhrase[] = []
     for (let s = 1; s <= 120; s++) {
       d += 1000 / (s <= 40 ? 600 : 413)
-      const r = nextPaceCue(state, step, { elapsedMs: s * 1000, distanceM: d }, 540, false)
+      const r = nextPaceCue(state, step, { elapsedMs: s * 1000, distanceM: d }, NO_WALK, false)
       state = r.state
       if (r.cue) said.push(r.cue.key)
     }
@@ -294,6 +469,40 @@ describe('nextPaceCue', () => {
   })
 
   it('has fixed lines', () => {
-    expect(PACE_PHRASES).toEqual({ faster: 'Faster', slower: 'Slower', onPace: 'Back on pace' })
+    expect(PACE_PHRASES).toEqual({
+      faster: 'Faster',
+      slower: 'Slower',
+      onPace: 'Back on pace',
+      walkFaster: 'Walk faster',
+      walkSlower: 'Walk slower',
+    })
+  })
+})
+
+describe('speed reading scale (#153)', () => {
+  it('sums each reading over the run time until the next, skipping GPS gaps', () => {
+    let s = { readM: 0, lastReading: null as PaceCoachState['lastReading'] }
+    s = sumReading(s, { elapsedMs: 1000, distanceM: 0, speedMps: 1.2 })
+    s = sumReading(s, { elapsedMs: 2000, distanceM: 0 }) // a tick without a fix
+    s = sumReading(s, { elapsedMs: 3000, distanceM: 0, speedMps: 1.4 })
+    expect(s.readM).toBeCloseTo(2.4)
+    s = sumReading(s, { elapsedMs: 13_000, distanceM: 0, speedMps: 1.4 }) // 10 s gap
+    expect(s.readM).toBeCloseTo(2.4)
+  })
+
+  it('starts a new stretch after a pause', () => {
+    const state = {
+      ...initPaceCoachState(0),
+      readM: 60,
+      lastReading: { elapsedMs: 5000, speedMps: 1.3 },
+    }
+    expect(restartWindow(state, { elapsedMs: 6000, distanceM: 70 }).lastReading).toBeNull()
+  })
+
+  it('is distance over readings once there are enough, within 1.5 either way', () => {
+    expect(readingScale(40, 50)).toBeNull()
+    expect(readingScale(100, 110)).toBeCloseTo(1.1)
+    expect(readingScale(100, 400)).toBe(1.5)
+    expect(readingScale(100, 10)).toBeCloseTo(1 / 1.5)
   })
 })
