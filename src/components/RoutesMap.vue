@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Map as MapLibreMap } from 'maplibre-gl'
 import { mapStyleUrl } from '@/lib/mapStyle'
 import { BLANK_STYLE, loadMapLibre } from '@/lib/mapSetup'
+import { followDemoScale } from '@/lib/demoScale'
 import type { RouteOverview } from '@/lib/routeOverview'
 
 const props = defineProps<{
@@ -24,6 +25,7 @@ const styleUrl = mapStyleUrl()
 const problem = ref<string | null>(styleUrl ? null : 'Map unavailable: add a map key in Settings')
 
 let map: MapLibreMap | null = null
+let stopDemoScale = () => {}
 let fallbackUsed = styleUrl === null
 
 function routesData() {
@@ -121,6 +123,7 @@ onMounted(async () => {
       : { center: [0, 0] as [number, number], zoom: 1 }),
   })
   map = instance
+  stopDemoScale = followDemoScale(instance)
 
   instance.on('load', drawRoutes)
   instance.on('styledata', drawRoutes)
@@ -138,6 +141,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  stopDemoScale()
   map?.remove()
   map = null
 })
