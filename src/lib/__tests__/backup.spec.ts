@@ -262,6 +262,7 @@ describe('training programs in the backup', () => {
       goal: 'Sub 2:00',
       weeks: 10,
       startDate: '2027-01-04',
+      colorFamily: 1,
       createdAt: 1,
       updatedAt: 2,
     },
@@ -327,6 +328,20 @@ describe('training programs in the backup', () => {
     expect(read.rejected).toBe(0)
     const none = parseBackup(file([{ ...bundle('p'), skipped: ['other'] }]))
     expect(none.programs[0]).not.toHaveProperty('skipped')
+  })
+
+  it('reads a missing or invalid colour family as null, without rejecting the program (#209)', () => {
+    const { colorFamily: _family, ...older } = bundle('p').program
+    const without = { ...bundle('p'), program: older }
+    const odd = (id: string, colorFamily: unknown) => ({
+      ...bundle(id),
+      program: { ...bundle(id).program, colorFamily },
+    })
+    const read = parseBackup(
+      file([without, odd('q', 4), odd('r', '2'), odd('s', 1.5), odd('t', 3)]),
+    )
+    expect(read.rejected).toBe(0)
+    expect(read.programs.map((b) => b.program.colorFamily)).toEqual([null, null, null, null, 3])
   })
 
   it('still reads a version 1 file, which has no programs', () => {

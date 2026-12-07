@@ -1,10 +1,12 @@
 import type {
+  ImportedProgram,
   ProgramBundle,
   ProgramSession,
   ProgramSummary,
   SessionStep,
   TrainingProgram,
 } from '@/lib/training'
+import { leastUsedFamily } from '@/lib/trainingColors'
 import { createQueue, type Queue } from './runRepository'
 
 /**
@@ -23,6 +25,8 @@ export interface TrainingRepository {
   deleteProgram(id: string): Promise<void>
   /** Sessions of a program by week, then position */
   listSessions(programId: string): Promise<ProgramSession[]>
+  /** Sessions of every program, by program, then week, then position (#209) */
+  listAllSessions(): Promise<ProgramSession[]>
   getSession(id: string): Promise<ProgramSession | null>
   /** Adds the session, or replaces it when its id exists; a rest day loses its steps in the same write */
   saveSession(session: ProgramSession): Promise<void>
@@ -44,11 +48,25 @@ export interface TrainingRepository {
    * Store a program with its sessions and steps as one unit, keeping its times. Writes nothing
    * and says why when the program is already here ('exists') or one of its session or step ids
    * belongs to something else on this phone ('clash'). A thrown error is a real storage failure.
+   * A program without a colour family (a backup from before #209) gets the least-used one among
+   * the programs stored at that moment, after those checks, so a skipped one uses none up.
    */
   importProgram(bundle: ProgramBundle): Promise<ImportOutcome>
 }
 
 export type ImportOutcome = 'added' | 'exists' | 'clash'
+
+/**
+ * A restored program as it is stored: one from a backup made before #209 has no colour family
+ * and gets the least-used one among the programs on the phone now
+ */
+export async function withFamily(
+  program: ImportedProgram,
+  storedFamilies: () => Promise<number[]>,
+): Promise<TrainingProgram> {
+  const colorFamily = program.colorFamily ?? leastUsedFamily(await storedFamilies())
+  return { ...program, colorFamily }
+}
 
 /** `updatedAt` for a write: now, but always later than the value before */
 export const nextUpdatedAt = (previous: number, now = Date.now()) => Math.max(now, previous + 1)
@@ -65,6 +83,7 @@ export function serializedTraining(
     updateProgram: (p) => enqueue(() => repo.updateProgram(p)),
     deleteProgram: (id) => enqueue(() => repo.deleteProgram(id)),
     listSessions: (programId) => enqueue(() => repo.listSessions(programId)),
+    listAllSessions: () => enqueue(() => repo.listAllSessions()),
     getSession: (id) => enqueue(() => repo.getSession(id)),
     saveSession: (s) => enqueue(() => repo.saveSession(s)),
     deleteSession: (id) => enqueue(() => repo.deleteSession(id)),
@@ -90,6 +109,7 @@ export function unavailableTrainingRepository(cause: unknown): TrainingRepositor
     updateProgram: fail,
     deleteProgram: fail,
     listSessions: fail,
+    listAllSessions: fail,
     getSession: fail,
     saveSession: fail,
     deleteSession: fail,

@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  heatmapMode,
+  loadHeatmapMode,
+  setHeatmapMode,
   autoPause,
   cueConfig,
   followedProgramId,
@@ -164,6 +167,28 @@ describe('slowest run pace (#103)', () => {
     setSlowestRunPace(600)
     expect(slowestRunPace.value).toBe(600)
     expect(loadSlowestRunPace()).toBe(600)
+  })
+})
+
+describe('heatmap colours (#209)', () => {
+  it('starts in heat mode, also when storage is unreadable or holds something else', () => {
+    expect(loadHeatmapMode()).toBe('heat')
+    localStorage.setItem('run-tracker.heatmap-mode', 'rainbow')
+    expect(loadHeatmapMode()).toBe('heat')
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+    })
+    expect(loadHeatmapMode()).toBe('heat')
+  })
+
+  it('remembers training colours, and heat again', () => {
+    setHeatmapMode('training')
+    expect(heatmapMode.value).toBe('training')
+    expect(loadHeatmapMode()).toBe('training')
+    setHeatmapMode('heat')
+    expect(loadHeatmapMode()).toBe('heat')
   })
 })
 

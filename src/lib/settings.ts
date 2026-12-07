@@ -215,3 +215,26 @@ export function setMapKey(key: string | null) {
     console.warn('Could not save settings', err)
   }
 }
+
+const HEATMAP_MODE_KEY = 'run-tracker.heatmap-mode'
+export type HeatmapMode = 'heat' | 'training'
+
+/** How the heatmap colours routes (#209): all one heat colour, or by training; heat at first */
+export function loadHeatmapMode(): HeatmapMode {
+  try {
+    return localStorage.getItem(HEATMAP_MODE_KEY) === 'training' ? 'training' : 'heat'
+  } catch {
+    return 'heat'
+  }
+}
+
+export const heatmapMode = ref<HeatmapMode>(loadHeatmapMode())
+
+export function setHeatmapMode(mode: HeatmapMode) {
+  heatmapMode.value = mode
+  try {
+    localStorage.setItem(HEATMAP_MODE_KEY, mode)
+  } catch (err) {
+    console.warn('Could not save settings', err)
+  }
+}

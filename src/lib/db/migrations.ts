@@ -191,6 +191,13 @@ CREATE INDEX runs_session ON runs (session_id);
   // it was recording, NULL when nothing was lost. Existing runs stay NULL.
   `ALTER TABLE runs ADD COLUMN recording_lost_at INTEGER;
 `,
+  // A program's colour family (#209), 0..3. Existing programs get them in creation order, as if
+  // each had been given the least-used one when it was made. A plain added column: no rebuild, so
+  // session links and skips are untouched, and updated_at stays (the backup key does not move).
+  // The subquery names the table rather than an alias: UPDATE ... AS needs a newer SQLite.
+  `ALTER TABLE training_programs ADD COLUMN color_family INTEGER NOT NULL DEFAULT 0;
+UPDATE training_programs SET color_family = (SELECT COUNT(*) FROM training_programs q WHERE q.created_at < training_programs.created_at OR (q.created_at = training_programs.created_at AND q.id < training_programs.id)) % 4;
+`,
 ]
 
 export async function schemaVersion(db: SqlDb): Promise<number> {
