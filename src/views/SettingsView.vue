@@ -95,6 +95,7 @@ function clearMapKey() {
   keyDraft.value = ''
 }
 onMounted(backup.countItems)
+onMounted(backup.checkDownloads)
 
 function restore(event: Event) {
   const input = event.target as HTMLInputElement
@@ -382,13 +383,23 @@ const summary = computed(() => {
         Your runs and training programs live only on this phone. Save them to a file you can keep
         elsewhere.
       </p>
-      <button
-        class="btn"
-        :disabled="backup.blocked || backup.nothingToBackUp"
-        @click="backup.backUp"
-      >
-        Back up
-      </button>
+      <div class="backup-actions">
+        <button
+          v-if="backup.downloadsAvailable"
+          class="btn"
+          :disabled="backup.blocked || backup.nothingToBackUp"
+          @click="backup.backUp('downloads')"
+        >
+          Save to Downloads
+        </button>
+        <button
+          :class="backup.downloadsAvailable ? 'btn btn--quiet' : 'btn'"
+          :disabled="backup.blocked || backup.nothingToBackUp"
+          @click="backup.backUp('share')"
+        >
+          Share…
+        </button>
+      </div>
       <label class="btn btn--quiet btn--label" :aria-disabled="backup.blocked">
         Restore from backup
         <input
@@ -504,6 +515,22 @@ p {
   border: 2px solid #3b4652;
   color: #c5ced8;
   font-size: 1rem;
+}
+
+/* Save takes the room, Share sits beside it */
+.backup-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.backup-actions .btn {
+  flex: 1 1 auto;
+}
+
+.backup-actions .btn--quiet {
+  flex: 0 0 auto;
+  min-height: 3.5rem;
+  padding: 0 1.25rem;
 }
 
 .btn--label {
