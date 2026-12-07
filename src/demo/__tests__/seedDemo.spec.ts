@@ -4,6 +4,7 @@ import { seedDemoFrom, shiftToRecent } from '../seedDemo'
 import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
 import { createMemoryTrainingRepository } from '@/lib/db/memoryTrainingRepository'
 import { followedProgramId, setFollowedProgram } from '@/lib/settings'
+import { runColors } from '@/lib/trainingColors'
 
 const DAY = 86_400_000
 const NOW = Date.UTC(2026, 10, 17, 12)
@@ -65,11 +66,11 @@ describe('shiftToRecent', () => {
 describe('seedDemoFrom with the committed demo file', () => {
   beforeEach(() => setFollowedProgram(null))
 
-  it('adds every run and the program, recent, and follows the program', async () => {
+  it('adds every run and both programs, recent, and follows the 5K builder', async () => {
     const { run, training, target } = repos()
     const result = await seedDemoFrom(target, text, NOW)
 
-    expect(result).toMatchObject({ added: 12, skipped: 0, programsAdded: 1, rejected: 0 })
+    expect(result).toMatchObject({ added: 12, skipped: 0, programsAdded: 2, rejected: 0 })
     const runs = await run.listFinished()
     expect(runs).toHaveLength(12)
     expect(NOW - runs[0]!.startedAt).toBeLessThanOrEqual(1.5 * DAY)
@@ -77,8 +78,28 @@ describe('seedDemoFrom with the committed demo file', () => {
     expect((await run.loadPoints(runs[0]!.id)).length).toBeGreaterThan(100)
 
     const programs = await training.listPrograms()
-    expect(programs).toHaveLength(1)
-    expect(followedProgramId.value).toBe(programs[0]!.id)
-    expect(await training.listSessions(programs[0]!.id)).toHaveLength(12)
+    expect(programs.map((p) => p.name).sort()).toEqual(['10K base', '5K builder'])
+    const builder = programs.find((p) => p.name === '5K builder')!
+    expect(followedProgramId.value).toBe(builder.id)
+    expect(await training.listSessions(builder.id)).toHaveLength(12)
+  })
+
+  // #225: the heatmap's Training mode shows a gradient per program, so the runs need sessions
+  it('links runs to sessions of both programs, in different colour families', async () => {
+    const { run, training, target } = repos()
+    await seedDemoFrom(target, text, NOW)
+    const runs = await run.listFinished()
+    const programs = await training.listPrograms()
+    const sessions = (await Promise.all(programs.map((p) => training.listSessions(p.id)))).flat()
+    const colors = runColors(runs, sessions, programs)
+
+    expect(new Set(programs.map((p) => p.colorFamily)).size).toBe(2)
+    const perProgram = (id: string | null) =>
+      runs.filter((r) => colors.get(r.id)!.programId === id).length
+    expect(programs.map((p) => perProgram(p.id)).sort()).toEqual([5, 6])
+    expect(perProgram(null)).toBe(1)
+    // Each linked run has its own session, so its own step of the gradient
+    const linked = runs.filter((r) => r.sessionId !== null)
+    expect(new Set(linked.map((r) => colors.get(r.id)!.color)).size).toBe(linked.length)
   })
 })
