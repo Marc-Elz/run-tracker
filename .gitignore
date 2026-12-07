@@ -47,3 +47,6 @@ big.json
 
 # Map-matching spike (#25): traces, OSM data and results stay off the public repo
 scripts/map-matching-spike/data/
+
+# Release APKs built by scripts/build-release.mjs (#180); published on GitHub Releases, not committed
+/release/
