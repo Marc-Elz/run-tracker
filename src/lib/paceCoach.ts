@@ -3,7 +3,7 @@
  * `stepCues.ts`: what is said and when comes from the run's own totals (elapsed time without
  * pauses, filtered distance), never from the wall clock.
  */
-import { MAX_SPEED_MPS, MIN_MOVING_SPEED_MPS } from './runStats'
+import { MAX_SPEED_MPS } from './runStats'
 import { WARN_LEAD_M, WARN_LEAD_S } from './stepCues'
 import type { RunStep, StepTotals } from './stepProgress'
 
@@ -21,6 +21,11 @@ export const PACE_COACH_CONFIG = {
    * since distance grows in 5 m steps and a slow jog can read near 1 m/s over a few seconds
    */
   stoppedMps: 0.5,
+  /**
+   * Slower than this over `windowS` is standing (or a stroll), not a pace to correct. Above
+   * moving time's 0.5 m/s, so a walk at a crossing is not told to go faster
+   */
+  movingMps: 1,
   /** How far beyond the target range (s/km) still counts as on pace */
   marginSecPerKm: 10,
   /** How long the pace must stay off before a correction is said */
@@ -230,7 +235,7 @@ export function nextPaceCue(
     return { state: { ...state, off: null, onPaceSinceMs: null }, cue: null }
   }
   // Standing at a crossing (or just stopped there): no corrections, and the wait starts over
-  if (speed < MIN_MOVING_SPEED_MPS || recent < config.stoppedMps) {
+  if (speed < config.movingMps || recent < config.stoppedMps) {
     return { state: { ...state, off: null, onPaceSinceMs: null }, cue: null }
   }
 
