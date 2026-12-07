@@ -5,37 +5,60 @@ import { createMemoryTrainingRepository } from '../db/memoryTrainingRepository'
 import type { RunRecord } from '../db/runRepository'
 import type { TrainingProgram } from '../training'
 
-// The share functions stand in: shareFile reads the pieces like the real one and keeps the joined text
+// The share functions stand in: they read the pieces like the real ones and keep the joined text
 const share = vi.hoisted(() => {
   const shared = { name: '', text: '', mime: '', pieces: 0, fileGone: false }
+  const write = async (name: string, content: string | AsyncIterable<string>, mime: string) => {
+    shared.name = name
+    shared.mime = mime
+    shared.text = ''
+    shared.pieces = 0
+    if (typeof content === 'string') shared.text = content
+    else {
+      for await (const piece of content) {
+        shared.text += piece
+        shared.pieces++
+      }
+    }
+    return `file:///cache/${name}`
+  }
   return {
     shared,
     reshareFile: vi.fn<(name: string, uri: string) => Promise<boolean>>(
       async () => !shared.fileGone,
     ),
-    shareFile: vi.fn<
-      (
-        name: string,
-        content: string | AsyncIterable<string>,
-        mime: string,
-      ) => Promise<string | null>
-    >(async (name, content, mime) => {
-      shared.name = name
-      shared.mime = mime
-      shared.text = ''
-      shared.pieces = 0
-      if (typeof content === 'string') shared.text = content
-      else {
-        for await (const piece of content) {
-          shared.text += piece
-          shared.pieces++
-        }
-      }
-      return `file:///cache/${name}`
-    }),
+    shareFile:
+      vi.fn<
+        (
+          name: string,
+          content: string | AsyncIterable<string>,
+          mime: string,
+        ) => Promise<string | null>
+      >(write),
+    // Writes to the cache without the share sheet (Save to Downloads)
+    writeCacheFile: vi.fn<
+      (name: string, content: string | AsyncIterable<string>) => Promise<string>
+    >((name, content) => write(name, content, 'application/json')),
   }
 })
-vi.mock('../shareRun', () => ({ shareFile: share.shareFile, reshareFile: share.reshareFile }))
+vi.mock('../shareRun', () => ({
+  shareFile: share.shareFile,
+  reshareFile: share.reshareFile,
+  cacheFileExists: async () => !share.shared.fileGone,
+  writeCacheFile: share.writeCacheFile,
+}))
+
+// The native Downloads plugin stands in: it reports the name it saved under
+const downloads = vi.hoisted(() => ({
+  native: false,
+  save: vi.fn<(cacheName: string, fileName: string, mime: string) => Promise<string>>(
+    async (_cache, fileName) => fileName,
+  ),
+}))
+vi.mock('../saveToDownloads', () => ({
+  savesNatively: () => downloads.native,
+  saveToDownloads: downloads.save,
+}))
 
 const { backUpRuns, restoreRuns } = await import('../backupRuns')
 
@@ -71,6 +94,7 @@ describe('backup and restore of runs', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     share.shared.fileGone = false
+    downloads.native = false
   })
 
   it('backs up finished runs only, oldest first, with their points', async () => {
@@ -108,7 +132,7 @@ describe('backup and restore of runs', () => {
     expect(share.shareFile).not.toHaveBeenCalled()
     await repo.importRun(finished('a', 1), [])
     expect((await backUpRuns(repo, new Date(2026, 9, 28).getTime())).runs).toBe(1)
-    expect(share.shared.name).toBe('run-tracker-backup-2026-10-28.json')
+    expect(share.shared.name).toBe('run-tracker-backup-2026-10-28-0000.json')
     expect(share.shared.mime).toBe('application/json')
   })
 
@@ -124,14 +148,15 @@ describe('backup and restore of runs', () => {
     it('shares the file written before instead of building it again while nothing changed', async () => {
       const repo = await setup()
       const first = await backUpRuns(repo, day)
-      expect(first.prepared).toMatchObject({ fileName: 'run-tracker-backup-2026-10-28.json' })
-      const second = await backUpRuns(repo, day + 60_000, undefined, first.prepared)
+      expect(first.prepared).toMatchObject({ fileName: 'run-tracker-backup-2026-10-28-1200.json' })
+      // Minutes later: still the same file, under its first name
+      const second = await backUpRuns(repo, day + 5 * 60_000, undefined, first.prepared)
       expect(share.shareFile).toHaveBeenCalledOnce()
       expect(share.reshareFile).toHaveBeenCalledWith(
-        'run-tracker-backup-2026-10-28.json',
+        'run-tracker-backup-2026-10-28-1200.json',
         first.prepared!.uri,
       )
-      expect(second).toEqual({ runs: 2, programs: 0, prepared: first.prepared })
+      expect(second).toEqual({ runs: 2, programs: 0, prepared: first.prepared, savedAs: null })
     })
 
     it('builds it again after a run was added, deleted or renamed, or on another day', async () => {
@@ -162,6 +187,78 @@ describe('backup and restore of runs', () => {
       expect(share.reshareFile).toHaveBeenCalledOnce()
       expect(share.shareFile).toHaveBeenCalledTimes(2)
       expect(second.runs).toBe(2)
+    })
+  })
+
+  describe('saving to Downloads (#220)', () => {
+    const day = new Date(2026, 9, 28, 12).getTime()
+    const setup = async () => {
+      const repo = repos()
+      await repo.importRun(finished('a', 1), [point(1)])
+      return repo
+    }
+
+    it('writes the file to the cache and saves it to Downloads, without the share sheet', async () => {
+      downloads.native = true
+      const repo = await setup()
+      const outcome = await backUpRuns(repo, day, undefined, null, 'downloads')
+      expect(share.writeCacheFile).toHaveBeenCalledOnce()
+      expect(share.shared.name).toBe('run-tracker-backup-2026-10-28-1200.json')
+      expect(share.shareFile).not.toHaveBeenCalled()
+      expect(share.reshareFile).not.toHaveBeenCalled()
+      expect(downloads.save).toHaveBeenCalledWith(
+        'run-tracker-backup-2026-10-28-1200.json',
+        'run-tracker-backup-2026-10-28-1200.json',
+        'application/json',
+      )
+      expect(outcome).toMatchObject({ runs: 1, savedAs: 'run-tracker-backup-2026-10-28-1200.json' })
+      expect(JSON.parse(share.shared.text).runs).toHaveLength(1)
+    })
+
+    it('reports the name Android saved it under when the name was taken', async () => {
+      downloads.native = true
+      downloads.save.mockResolvedValueOnce('run-tracker-backup-2026-10-28-1200 (1).json')
+      const outcome = await backUpRuns(await setup(), day, undefined, null, 'downloads')
+      expect(outcome.savedAs).toBe('run-tracker-backup-2026-10-28-1200 (1).json')
+    })
+
+    it('uses the file written before, but saves it under the current time', async () => {
+      downloads.native = true
+      const repo = await setup()
+      const first = await backUpRuns(repo, day, undefined, null, 'share')
+      expect(share.shareFile).toHaveBeenCalledOnce()
+      const later = day + 30 * 60_000
+      const second = await backUpRuns(repo, later, undefined, first.prepared, 'downloads')
+      expect(share.writeCacheFile).not.toHaveBeenCalled()
+      expect(downloads.save).toHaveBeenCalledWith(
+        'run-tracker-backup-2026-10-28-1200.json',
+        'run-tracker-backup-2026-10-28-1230.json',
+        'application/json',
+      )
+      expect(second.prepared).toBe(first.prepared)
+    })
+
+    it('writes the file again when the cached one is gone', async () => {
+      downloads.native = true
+      const repo = await setup()
+      const first = await backUpRuns(repo, day, undefined, null, 'downloads')
+      share.shared.fileGone = true
+      await backUpRuns(repo, day, undefined, first.prepared, 'downloads')
+      expect(share.writeCacheFile).toHaveBeenCalledTimes(2)
+    })
+
+    it('saves nothing when there is nothing to back up', async () => {
+      downloads.native = true
+      const outcome = await backUpRuns(repos(), day, undefined, null, 'downloads')
+      expect(outcome).toEqual({ runs: 0, programs: 0, prepared: null, savedAs: null })
+      expect(downloads.save).not.toHaveBeenCalled()
+    })
+
+    it('downloads the file the normal way in the browser', async () => {
+      const outcome = await backUpRuns(await setup(), day, undefined, null, 'downloads')
+      expect(share.shareFile).toHaveBeenCalledOnce()
+      expect(downloads.save).not.toHaveBeenCalled()
+      expect(outcome.savedAs).toBeNull()
     })
   })
 

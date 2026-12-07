@@ -56,9 +56,12 @@ const runPause = (position: number, over: Partial<RunPause> = {}): RunPause => (
 })
 
 describe('backupFileName', () => {
-  it('uses the local date', () => {
+  it('uses the local date and time, so two backups on one day get their own names (#220)', () => {
     expect(backupFileName(new Date(2026, 9, 28, 23, 59).getTime())).toBe(
-      'run-tracker-backup-2026-10-28.json',
+      'run-tracker-backup-2026-10-28-2359.json',
+    )
+    expect(backupFileName(new Date(2026, 0, 5, 7, 3).getTime())).toBe(
+      'run-tracker-backup-2026-01-05-0703.json',
     )
   })
 })
@@ -128,9 +131,15 @@ describe('buildBackup and parseBackup', () => {
   })
 
   it('changes the backup key when a run gets or loses its session', () => {
-    expect(backupKey('f', [run('a')], [])).not.toBe(
-      backupKey('f', [run('a', { sessionId: 's1' })], []),
-    )
+    expect(backupKey(0, [run('a')], [])).not.toBe(backupKey(0, [run('a', { sessionId: 's1' })], []))
+  })
+
+  it('keeps the backup key over a day, and changes it on the next day', () => {
+    const morning = new Date(2026, 9, 28, 8).getTime()
+    const evening = new Date(2026, 9, 28, 22).getTime()
+    const nextDay = new Date(2026, 9, 29, 8).getTime()
+    expect(backupKey(morning, [run('a')], [])).toBe(backupKey(evening, [run('a')], []))
+    expect(backupKey(morning, [run('a')], [])).not.toBe(backupKey(nextDay, [run('a')], []))
   })
 
   it('keeps the order of the points', () => {

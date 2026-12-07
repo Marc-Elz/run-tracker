@@ -63,23 +63,33 @@ export class BackupError extends Error {}
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
+/** Local date, "2026-10-28" */
+const localDay = (now: number) => {
+  const d = new Date(now)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
+
 /**
  * Changes whenever a backup of these runs and programs would differ: a run added, deleted or
  * renamed, a program added, deleted or changed anywhere inside (its `updatedAt` moves on every
  * write), or a new day. Saved runs do not otherwise change, so an equal key means the same file
- * content.
+ * content. The time of day is left out (it is in the file name), so a file built a few minutes
+ * ago is still used again.
  */
-export const backupKey = (fileName: string, runs: RunRecord[], programs: TrainingProgram[]) =>
+export const backupKey = (now: number, runs: RunRecord[], programs: TrainingProgram[]) =>
   JSON.stringify([
-    fileName,
+    localDay(now),
     runs.map((r) => [r.id, r.name, r.finishedAt, r.distanceM, r.movingMs, r.sessionId]),
     programs.map((p) => [p.id, p.updatedAt]),
   ])
 
-/** "run-tracker-backup-2026-10-28.json", local date */
+/**
+ * "run-tracker-backup-2026-10-28-1430.json", local date and time: two backups saved to Downloads
+ * on one day get their own names (#220)
+ */
 export function backupFileName(now: number): string {
   const d = new Date(now)
-  return `run-tracker-backup-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`
+  return `run-tracker-backup-${localDay(now)}-${pad(d.getHours())}${pad(d.getMinutes())}.json`
 }
 
 /**

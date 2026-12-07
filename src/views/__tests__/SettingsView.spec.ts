@@ -47,7 +47,32 @@ const shareFile = vi.hoisted(() =>
 )
 
 vi.mock('@/lib/speech', () => ({ speak: mocks.speak }))
-vi.mock('@/lib/shareRun', () => ({ shareFile, reshareFile: async () => false }))
+// The phone's Downloads plugin (#220): off (browser) unless a test turns it on
+const downloads = vi.hoisted(() => ({
+  native: false,
+  available: true,
+  save: vi.fn<(cacheName: string, fileName: string, mime: string) => Promise<string>>(
+    async (_cache, fileName) => fileName,
+  ),
+}))
+vi.mock('@/lib/shareRun', () => ({
+  shareFile,
+  reshareFile: async () => false,
+  cacheFileExists: async () => false,
+  writeCacheFile: async (name: string, content: string | AsyncIterable<string>) => {
+    let text = ''
+    if (typeof content === 'string') text = content
+    else for await (const piece of content) text += piece
+    shared.name = name
+    shared.text = text
+    return `file:///cache/${name}`
+  },
+}))
+vi.mock('@/lib/saveToDownloads', () => ({
+  savesNatively: () => downloads.native,
+  canSaveToDownloads: async () => downloads.available,
+  saveToDownloads: downloads.save,
+}))
 vi.mock('@/lib/trackingStatus', () => ({ getTrackingStatus: mocks.getTrackingStatus }))
 vi.mock('@/lib/gps', () => ({
   openAppSettings: mocks.openAppSettings,
@@ -321,9 +346,10 @@ describe('SettingsView', () => {
       await flushPromises()
     }
 
-    it('disables Back up and says why when there are no runs and no programs', async () => {
+    it('disables both backup buttons and says why when there are no runs and no programs', async () => {
       const wrapper = await open(allGood)
-      expect(button(wrapper, 'Back up')!.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, 'Save to Downloads')!.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, 'Share…')!.attributes('disabled')).toBeDefined()
       expect(wrapper.text()).toContain('Nothing to back up yet.')
     })
 
@@ -336,7 +362,7 @@ describe('SettingsView', () => {
       })
       const wrapper = await open(allGood)
       expect(wrapper.text()).not.toContain('Nothing to back up yet.')
-      await button(wrapper, 'Back up')!.trigger('click')
+      await button(wrapper, 'Share…')!.trigger('click')
       await flushPromises()
       expect(JSON.parse(shared.text).programs).toHaveLength(1)
       expect(wrapper.text()).toContain('Backed up 1 program')
@@ -346,7 +372,7 @@ describe('SettingsView', () => {
       setMapKey('secret-ish-key')
       await useRunStore().importRun(finished('a'), [])
       const wrapper = await open(allGood)
-      await button(wrapper, 'Back up')!.trigger('click')
+      await button(wrapper, 'Share…')!.trigger('click')
       await flushPromises()
       expect(shared.text).not.toBe('')
       expect(shared.text).not.toContain('secret-ish-key')
@@ -358,11 +384,11 @@ describe('SettingsView', () => {
       await run.importRun(finished('a', 'Haren'), [{ segment: 0, timestamp: 5, lat: 1, lon: 2 }])
       await run.importRun(finished('b'), [])
       const wrapper = await open(allGood)
-      await button(wrapper, 'Back up')!.trigger('click')
+      await button(wrapper, 'Share…')!.trigger('click')
       await flushPromises()
       expect(shareFile).toHaveBeenCalledOnce()
       const { name, text, mime } = shared
-      expect(name).toMatch(/^run-tracker-backup-\d{4}-\d{2}-\d{2}\.json$/)
+      expect(name).toMatch(/^run-tracker-backup-\d{4}-\d{2}-\d{2}-\d{4}\.json$/)
       expect(mime).toBe('application/json')
       expect(
         JSON.parse(text)
@@ -389,7 +415,7 @@ describe('SettingsView', () => {
       expect((await run.listFinished()).map((r) => r.id).sort()).toEqual(['a', 'b'])
       expect(await run.loadPoints('b')).toHaveLength(1)
       // The new run now allows a backup
-      expect(button(wrapper, 'Back up')!.attributes('disabled')).toBeUndefined()
+      expect(button(wrapper, 'Share…')!.attributes('disabled')).toBeUndefined()
     })
 
     it('shows the reason and changes nothing for a file that is not a backup', async () => {
@@ -409,21 +435,21 @@ describe('SettingsView', () => {
         return null
       })
       const first = await open(allGood)
-      await button(first, 'Back up')!.trigger('click')
+      await button(first, 'Share…')!.trigger('click')
       await flushPromises()
       expect(first.text()).toContain('Backing up 1 of 1 runs')
       first.unmount() // the user switched tab
 
       const second = await open(allGood)
       expect(second.text()).toContain('Backing up 1 of 1 runs') // still shown
-      expect(button(second, 'Back up')!.attributes('disabled')).toBeDefined()
-      await button(second, 'Back up')!.trigger('click')
+      expect(button(second, 'Share…')!.attributes('disabled')).toBeDefined()
+      await button(second, 'Share…')!.trigger('click')
       expect(shareFile).toHaveBeenCalledOnce() // no second share
 
       finish()
       await flushPromises()
       expect(second.text()).toContain('Backed up 1 run')
-      expect(button(second, 'Back up')!.attributes('disabled')).toBeUndefined()
+      expect(button(second, 'Share…')!.attributes('disabled')).toBeUndefined()
     })
 
     it('blocks backup and restore while a run is running or paused', async () => {
@@ -431,11 +457,63 @@ describe('SettingsView', () => {
       await run.importRun(finished('a'), [])
       run.start(1_000)
       const wrapper = await open(allGood)
-      expect(button(wrapper, 'Back up')!.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, 'Save to Downloads')!.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, 'Share…')!.attributes('disabled')).toBeDefined()
       expect(wrapper.get('input[type="file"]').attributes('disabled')).toBeDefined()
       expect(wrapper.text()).toContain('Finish or stop your run first.')
       await pick(wrapper, buildBackup([{ run: finished('z'), points: [] }], [], 0))
       expect((await run.listFinished()).map((r) => r.id)).toEqual(['a'])
+    })
+
+    describe('Save to Downloads (#220)', () => {
+      afterEach(() => {
+        downloads.native = false
+        downloads.available = true
+      })
+
+      it('saves the backup to Downloads on the phone and says under which name', async () => {
+        downloads.native = true
+        downloads.save.mockResolvedValueOnce('run-tracker-backup-2026-12-07-1430.json')
+        await useRunStore().importRun(finished('a'), [])
+        const wrapper = await open(allGood)
+        await button(wrapper, 'Save to Downloads')!.trigger('click')
+        await flushPromises()
+        expect(shareFile).not.toHaveBeenCalled()
+        expect(downloads.save).toHaveBeenCalledOnce()
+        expect(JSON.parse(shared.text).runs).toHaveLength(1)
+        expect(wrapper.text()).toContain(
+          'Saved 1 run to Download/run-tracker-backup-2026-12-07-1430.json',
+        )
+      })
+
+      it('says the backup failed when the phone could not save it', async () => {
+        downloads.native = true
+        downloads.save.mockRejectedValueOnce(new Error('WRITE_FAILED'))
+        await useRunStore().importRun(finished('a'), [])
+        const wrapper = await open(allGood)
+        await button(wrapper, 'Save to Downloads')!.trigger('click')
+        await flushPromises()
+        expect(wrapper.text()).toContain('Backup failed. Try again.')
+      })
+
+      it('downloads the file the normal way in the browser', async () => {
+        await useRunStore().importRun(finished('a'), [])
+        const wrapper = await open(allGood)
+        await button(wrapper, 'Save to Downloads')!.trigger('click')
+        await flushPromises()
+        expect(shareFile).toHaveBeenCalledOnce()
+        expect(downloads.save).not.toHaveBeenCalled()
+        expect(wrapper.text()).toContain('Backed up 1 run')
+      })
+
+      it('leaves only Share on a phone older than Android 10', async () => {
+        downloads.native = true
+        downloads.available = false
+        await useRunStore().importRun(finished('a'), [])
+        const wrapper = await open(allGood)
+        expect(button(wrapper, 'Save to Downloads')).toBeUndefined()
+        expect(button(wrapper, 'Share…')!.classes()).not.toContain('btn--quiet')
+      })
     })
   })
 })
