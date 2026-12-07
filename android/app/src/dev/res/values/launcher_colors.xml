@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Dev copy (#184): amber icon and splash, so it can't be mistaken for the normal app. -->
+<resources>
+    <color name="ic_launcher_background">#F59E0B</color>
+    <color name="ic_launcher_route">#101418</color>
+    <color name="ic_launcher_start">#101418</color>
+</resources>

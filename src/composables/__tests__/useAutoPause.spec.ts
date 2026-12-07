@@ -103,7 +103,8 @@ describe('useAutoPause', () => {
     await nextTick()
     await move(onFix, 0, 20, 0, 3)
     speech.speaking = true
-    await move(onFix, 21, 26, 60, 0)
+    // Positions show the last metres run until 23 s, so the stop comes at 27 s
+    await move(onFix, 21, 28, 60, 0)
     expect(run.pauseKind).toBe('auto')
     expect(speech.speak).not.toHaveBeenCalled()
     speech.speaking = false
