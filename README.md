@@ -18,7 +18,7 @@ Releases are APK files on [GitHub Releases](https://github.com/Marc-Elz/run-trac
 4. **Battery:** Settings → Apps → Run Tracker → Battery → **Unrestricted**. Otherwise the phone can stop the app during a run.
 5. **Map:** the release has no map key. Get a free key at [MapTiler](https://cloud.maptiler.com/account/keys/) (or use one you were given) and paste it in the app under Settings → Map key. Without a key, runs show on a plain background.
 
-**Your data stays on the phone.** Nothing is uploaded. Make a backup now and then with Settings → Backup → **Save to Downloads** (Android 10 and newer; **Share…** on older phones). Uninstalling the app deletes its runs, so back up first.
+**Your runs and training programs stay on your phone.** No account, nothing is uploaded. Only the map images come from MapTiler, which sees which areas you view. Make a backup now and then with Settings → Backup → **Save to Downloads** (Android 10 and newer; **Share…** on older phones). Uninstalling the app deletes its runs, so back up first.
 
 **Updates:** install the newer APK over the old one; your runs stay. That works only for releases from this page. If you built the app yourself (`npm run android:run`), it is signed with a different key: back up, uninstall it, install the release, then restore the backup in Settings.
 
