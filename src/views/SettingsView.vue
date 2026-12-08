@@ -12,7 +12,9 @@ import {
   setAutoPause,
   setCueConfig,
   isWalkPace,
+  runPeriodDefault,
   setMapKey,
+  setRunPeriodDefault,
   setSlowestRunPace,
   setSlowestWalk,
   setStepCoaching,
@@ -22,6 +24,7 @@ import {
   type StepCoaching,
 } from '@/lib/settings'
 import { SLOWEST_RUN_PACE_OPTIONS } from '@/lib/paceCoach'
+import { PERIOD_DEFAULTS, PERIOD_DEFAULT_LABELS } from '@/lib/runPeriod'
 import { effectiveWalkFloor, type SlowestWalk, type WalkSuggestion } from '@/lib/walkPace'
 import { formatMinSec, parseMinSec } from '@/lib/training'
 import { formatDayMonth, formatPace } from '@/lib/format'
@@ -453,6 +456,25 @@ const summary = computed(() => {
           @click="setAutoPause(on)"
         >
           {{ on ? 'On' : 'Off' }}
+        </button>
+      </div>
+    </section>
+
+    <section class="row run-period" aria-labelledby="run-period-title">
+      <h2 id="run-period-title">History and map show the last</h2>
+      <p>
+        Older runs stay hidden until you drag the period slider; it is back to this when the app
+        starts.
+      </p>
+      <div class="choice" role="group" aria-label="History and map show the last">
+        <button
+          v-for="option in PERIOD_DEFAULTS"
+          :key="option"
+          class="btn btn--choice"
+          :aria-pressed="runPeriodDefault === option"
+          @click="setRunPeriodDefault(option)"
+        >
+          {{ PERIOD_DEFAULT_LABELS[option] }}
         </button>
       </div>
     </section>

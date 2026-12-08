@@ -94,9 +94,11 @@ vi.mock('@/composables/useAppResume', () => ({
 
 const allGood: TrackingStatus = { location: 'granted', notifications: 'granted', battery: 'exempt' }
 
-// The audio cue, auto-pause, map key and backup sections have their own buttons; these tests are about the permission rows
+// The audio cue, auto-pause, period, map key and backup sections have their own buttons; these tests are about the permission rows
 const permissionButtons = (wrapper: ReturnType<typeof mount>) =>
-  wrapper.findAll('.row:not(.cues):not(.auto-pause):not(.map-key):not(.backup) button')
+  wrapper.findAll(
+    '.row:not(.cues):not(.auto-pause):not(.run-period):not(.map-key):not(.backup) button',
+  )
 
 const button = (wrapper: ReturnType<typeof mount>, label: string) =>
   wrapper.findAll('button').find((b) => b.text() === label)

@@ -12,8 +12,12 @@ import {
 import { summarizeRuns } from '@/lib/historyStats'
 import { paceSecPerKm } from '@/lib/runStats'
 import type { RunRecord } from '@/lib/db/runRepository'
+import PeriodStrip from '@/components/PeriodStrip.vue'
+import { usePeriodStore } from '@/stores/period'
+import { inPeriod, monthRange, periodLabel } from '@/lib/runPeriod'
 
 const run = useRunStore()
+const periodStore = usePeriodStore()
 
 /** The small line under a row's title: the date when the title is a name, and "Imported" (#228) */
 function rowNote(r: RunRecord): string {
@@ -25,16 +29,38 @@ function rowNote(r: RunRecord): string {
 const runs = ref<RunRecord[]>([])
 const loading = ref(true)
 const failed = ref(false)
-const stats = computed(() => summarizeRuns(runs.value, Date.now()))
+const loadedAt = ref(Date.now())
+
+// The period (#229), shared with the heatmap: the list, the third card and the records follow it
+const range = computed(() =>
+  monthRange(
+    runs.value.map((r) => r.startedAt),
+    loadedAt.value,
+  ),
+)
+const period = computed(() => (range.value ? periodStore.periodFor(range.value) : null))
+const isAll = computed(() => (range.value ? periodStore.isAll(range.value) : true))
+const shownRuns = computed(() =>
+  runs.value.filter((r) => period.value !== null && inPeriod(r.startedAt, period.value)),
+)
+const showAllTime = () => range.value && periodStore.showAll(range.value)
+
+// This week and this month count every run; the third card and the records only the period's
+const stats = computed(() => summarizeRuns(runs.value, loadedAt.value))
+const periodStats = computed(() => summarizeRuns(shownRuns.value, loadedAt.value))
 const periods = computed(() => [
   { label: 'This week', totals: stats.value.week },
   { label: 'This month', totals: stats.value.month },
-  { label: 'All time', totals: stats.value.all },
+  {
+    label: isAll.value || !period.value ? 'All time' : periodLabel(period.value),
+    totals: periodStats.value.all,
+  },
 ])
 
 async function load() {
   loading.value = true
   failed.value = false
+  loadedAt.value = Date.now()
   try {
     runs.value = await run.listFinished()
   } catch (err) {
@@ -51,6 +77,18 @@ onMounted(load)
 <template>
   <main class="history">
     <h1>History</h1>
+
+    <PeriodStrip
+      v-if="range && period && range.from !== range.to"
+      class="sticky"
+      :range="range"
+      :period="period"
+      :is-default="periodStore.isDefault(range)"
+      :is-all="isAll"
+      @change="periodStore.choose($event)"
+      @default="periodStore.resetToDefault()"
+      @all="showAllTime()"
+    />
 
     <section v-if="failed" class="empty">
       <p>Could not load runs</p>
@@ -72,17 +110,22 @@ onMounted(load)
           </span>
         </div>
         <p class="stats__records">
-          Longest {{ formatDistanceKm(stats.longestM) }} km · Best pace
-          {{ formatPace(stats.bestPaceSecPerKm) }} /km
+          Longest {{ formatDistanceKm(periodStats.longestM) }} km · Best pace
+          {{ formatPace(periodStats.bestPaceSecPerKm) }} /km
         </p>
       </section>
 
       <RouterLink v-if="runs.length > 0" :to="{ name: 'heatmap' }" class="map-link">
-        Map of all routes
+        {{ isAll ? 'Map of all routes' : 'Map of these routes' }}
       </RouterLink>
 
+      <section v-if="runs.length > 0 && shownRuns.length === 0 && period" class="empty">
+        <p>No runs in {{ periodLabel(period) }}</p>
+        <button class="btn" @click="showAllTime()">Show all time</button>
+      </section>
+
       <ul class="list">
-        <li v-for="r in runs" :key="r.id">
+        <li v-for="r in shownRuns" :key="r.id">
           <RouterLink :to="{ name: 'run-summary', params: { id: r.id } }" class="row">
             <span class="row__head">
               <span class="row__when" :class="{ 'row__when--named': r.name }">{{
@@ -109,14 +152,28 @@ onMounted(load)
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: max(1.5rem, env(safe-area-inset-top)) 0 0;
+  /* No top padding: a sticky period strip (#229) would stop below it, with rows showing
+     through above it; the title keeps the room for the status bar instead */
+  padding: 0;
   background: #101418;
   color: #f4f6f8;
   font-family: system-ui, sans-serif;
 }
 
 h1 {
-  margin: 0 1.5rem 1rem;
+  margin: max(1.5rem, env(safe-area-inset-top)) 1.5rem 1rem;
+}
+
+/* The period stays in view while the list scrolls under it: below the status bar, with the
+   gap above it filled so rows don't show through there */
+.sticky {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 0 #101418;
+  z-index: 1;
+  margin-bottom: 0.75rem;
+  padding-left: 1.5rem;
+  padding-right: 1.5rem;
 }
 
 .stats {

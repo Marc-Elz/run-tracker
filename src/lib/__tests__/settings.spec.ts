@@ -27,6 +27,9 @@ import {
   loadTimerPresets,
   setTimerPresets,
   timerPresets,
+  loadRunPeriodDefault,
+  runPeriodDefault,
+  setRunPeriodDefault,
 } from '../settings'
 import { DEFAULT_PRESET } from '../timer'
 
@@ -237,6 +240,18 @@ describe('auto-pause (#154)', () => {
     expect(loadAutoPause()).toBe(false)
     setAutoPause(true)
     expect(loadAutoPause()).toBe(true)
+  })
+})
+
+describe('run period default (#229)', () => {
+  it('is the last year at first', () => expect(loadRunPeriodDefault()).toBe('1y'))
+
+  it('survives a restart, and reads anything unknown as the last year', () => {
+    setRunPeriodDefault('6m')
+    expect(runPeriodDefault.value).toBe('6m')
+    expect(loadRunPeriodDefault()).toBe('6m')
+    localStorage.setItem('run-tracker.run-period', '5y')
+    expect(loadRunPeriodDefault()).toBe('1y')
   })
 })
 
