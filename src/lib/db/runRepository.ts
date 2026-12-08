@@ -29,7 +29,12 @@ export interface RunRecord {
    * (#81), so the summary can say recording stopped early. Null when nothing was lost.
    */
   recordingLostAt: number | null
+  /** Where the run came from (#228): 'gpx' when imported from a GPX file, absent when recorded */
+  source?: RunSource
 }
+
+/** The only source besides recording in the app; a recorded run has no `source` */
+export type RunSource = 'gpx'
 
 export interface StoredPoint extends TrackPoint {
   segment: number

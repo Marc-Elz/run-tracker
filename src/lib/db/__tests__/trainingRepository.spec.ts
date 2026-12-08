@@ -691,7 +691,7 @@ describe.skipIf(!nodeSqlite)('migration 11: program colour families (#209)', () 
     await db.run(`UPDATE runs SET session_id = 's' WHERE id = 'r'`)
     const snapshot = await programSnapshot(before)
 
-    expect(await migrate(db)).toBe(11)
+    expect(await migrate(db)).toBe(12)
     const after = createSqliteTrainingRepository(db)
     const families = Object.fromEntries(
       (await after.listPrograms()).map((p) => [p.id, p.colorFamily]),
@@ -708,7 +708,7 @@ describe.skipIf(!nodeSqlite)('migration 11: program colour families (#209)', () 
 
   it('runs on a phone without programs', async () => {
     const db = openTestDb()
-    expect(await migrate(db)).toBe(11)
+    expect(await migrate(db)).toBe(12)
     expect(await createSqliteTrainingRepository(db).listPrograms()).toEqual([])
   })
 })

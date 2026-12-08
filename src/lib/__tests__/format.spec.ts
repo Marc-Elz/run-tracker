@@ -5,6 +5,7 @@ import {
   formatDistanceKm,
   formatDuration,
   formatPace,
+  formatRunDate,
   runTitle,
 } from '../format'
 
@@ -30,7 +31,20 @@ describe('runTitle', () => {
   it('is the name when there is one', () =>
     expect(runTitle({ name: 'Morning loop', startedAt })).toBe('Morning loop'))
   it('falls back to the date and time', () =>
-    expect(runTitle({ name: null, startedAt })).toMatch(/^\w{3} \d{1,2} \w{3} · \d{2}:\d{2}$/))
+    expect(runTitle({ name: null, startedAt })).toMatch(
+      /^\w{3} \d{1,2} \w{3}( \d{4})? · \d{2}:\d{2}$/,
+    ))
+})
+
+describe('formatRunDate', () => {
+  // Noon UTC: the same day in any time zone the tests run in
+  const run = Date.UTC(2026, 9, 26, 12)
+  it('leaves the year out for this year', () =>
+    expect(formatRunDate(run, Date.UTC(2026, 11, 8))).toBe('Mon 26 Oct'))
+  it('adds the year for an older run (#228)', () =>
+    expect(formatRunDate(Date.UTC(2020, 3, 15, 12), Date.UTC(2026, 11, 8))).toBe('Wed 15 Apr 2020'))
+  it('adds the year for last year once the year has turned', () =>
+    expect(formatRunDate(run, Date.UTC(2027, 0, 2))).toBe('Mon 26 Oct 2026'))
 })
 
 describe('formatClockSpan', () => {

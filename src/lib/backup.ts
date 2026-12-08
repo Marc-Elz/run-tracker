@@ -34,6 +34,8 @@ import { isColorFamily } from '@/lib/trainingColors'
  * none, which reads as null, and older apps ignore it. A program's `colorFamily` (#209, 0..3) is
  * its colour on the heatmap; it is always written, and a missing or invalid one reads as null,
  * which the restore turns into the least-used family on the phone. Older apps ignore it.
+ * A run's `source` (#228) is 'gpx' for a run imported from a GPX file; it is written only for
+ * those, and a missing or unknown one reads as a recorded run. Older apps ignore it.
  * Version 1 is the same without `programs`, and is
  * still read. The sync to the
  * home server (#24) builds on this format, so a change that old files cannot satisfy needs a new
@@ -166,7 +168,7 @@ function toPoint(raw: unknown): StoredPoint | null {
 function toRun(raw: unknown): RunRecord | null {
   if (!isObject(raw)) return null
   const { id, name, startedAt, finishedAt, elapsedMs, segment, movingMs, distanceM } = raw
-  const { sessionId, recordingLostAt } = raw
+  const { sessionId, recordingLostAt, source } = raw
   if (typeof id !== 'string' || id === '') return null
   if (sessionId !== undefined && sessionId !== null && !isId(sessionId)) return null
   if (recordingLostAt !== undefined && recordingLostAt !== null && !isNumber(recordingLostAt))
@@ -189,6 +191,7 @@ function toRun(raw: unknown): RunRecord | null {
     distanceM,
     sessionId: isId(sessionId) ? sessionId : null,
     recordingLostAt: isNumber(recordingLostAt) ? recordingLostAt : null,
+    ...(source === 'gpx' ? { source } : {}),
   }
 }
 

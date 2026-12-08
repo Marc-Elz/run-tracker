@@ -10,6 +10,8 @@ import {
   type PreparedBackup,
 } from '@/lib/backupRuns'
 import { canSaveToDownloads } from '@/lib/saveToDownloads'
+import type { RunRecord, StoredPoint } from '@/lib/db/runRepository'
+import { collectGpx, importGpx, importResultText, type PickedFile } from '@/lib/importGpx'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
 
@@ -133,6 +135,35 @@ export const useBackupStore = defineStore('backup', () => {
     }
   }
 
+  /** Add runs from GPX files and zips of them (#228); shares the busy state with backup and restore */
+  async function importFiles(files: readonly PickedFile[]) {
+    if (blocked.value) return
+    busy.value = true
+    message.value = files.some((f) => f.name.toLowerCase().endsWith('.zip'))
+      ? 'Reading the zip…'
+      : 'Reading the files…'
+    try {
+      const { gpx, unreadable } = await collectGpx(files)
+      const target = {
+        listFinished: () => run.listFinished(),
+        importRun: (r: RunRecord, points: StoredPoint[]) => run.importRun(r, points),
+      }
+      const result = await importGpx(target, gpx, (done, total) => {
+        message.value = `Importing ${done} of ${total} runs…`
+      })
+      message.value = importResultText({
+        ...result,
+        unreadable: [...unreadable, ...result.unreadable],
+      })
+    } catch (err) {
+      console.warn('Import failed', err)
+      message.value = 'Import failed. Runs imported so far are kept; try again.'
+    } finally {
+      busy.value = false
+      await countItems()
+    }
+  }
+
   return {
     busy,
     message,
@@ -146,5 +177,6 @@ export const useBackupStore = defineStore('backup', () => {
     checkDownloads,
     backUp,
     restore,
+    importFiles,
   }
 })

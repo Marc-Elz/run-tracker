@@ -110,6 +110,14 @@ function restore(event: Event) {
   if (file) void backup.restore(file)
 }
 
+function importGpx(event: Event) {
+  const input = event.target as HTMLInputElement
+  // Copied before the input is cleared: clearing empties the list
+  const files = Array.from(input.files ?? [])
+  input.value = ''
+  if (files.length > 0) void backup.importFiles(files)
+}
+
 const SAMSUNG_HINT =
   'On Samsung, also add Run Tracker under Settings › Battery › Background usage limits › Never sleeping apps.'
 // Android reports "Only this time" and "While using the app" alike, so this can't be checked
@@ -518,10 +526,17 @@ const summary = computed(() => {
           @change="restore"
         />
       </label>
+      <label class="btn btn--quiet btn--label" :aria-disabled="backup.blocked">
+        Import runs from GPX
+        <!-- No accept filter (#228): Android knows .gpx files only as octet-stream, so a .gpx
+             filter would hide them; the app picks out the .gpx files and zips itself -->
+        <input class="file" type="file" multiple :disabled="backup.blocked" @change="importGpx" />
+      </label>
       <p v-if="backup.runActive" class="hint">Finish or stop your run first.</p>
       <p v-else-if="backup.nothingToBackUp" class="hint">Nothing to back up yet.</p>
       <p v-if="backup.message" class="status" role="status">{{ backup.message }}</p>
       <p class="hint">The file holds your full location history and is not encrypted.</p>
+      <p class="hint">Import adds runs from GPX files, or a zip of them, exported by other apps.</p>
     </section>
   </main>
 </template>

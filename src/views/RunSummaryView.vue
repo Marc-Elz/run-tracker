@@ -223,8 +223,12 @@ onMounted(loadRun)
       </form>
       <div v-else class="title">
         <h1 class="title__name">{{ runTitle(record) }}</h1>
-        <p v-if="record.name" class="title__when">
-          {{ formatRunDate(record.startedAt) }} · {{ formatClock(record.startedAt) }}
+        <p v-if="record.name || record.source === 'gpx'" class="title__when">
+          <template v-if="record.name">
+            {{ formatRunDate(record.startedAt) }} · {{ formatClock(record.startedAt) }}
+          </template>
+          <template v-if="record.name && record.source === 'gpx'"> · </template>
+          <template v-if="record.source === 'gpx'">Imported</template>
         </p>
       </div>
 
