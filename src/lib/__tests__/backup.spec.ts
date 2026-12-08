@@ -56,9 +56,12 @@ const runPause = (position: number, over: Partial<RunPause> = {}): RunPause => (
 })
 
 describe('backupFileName', () => {
-  it('uses the local date', () => {
+  it('uses the local date and time, so two backups on one day get their own names (#220)', () => {
     expect(backupFileName(new Date(2026, 9, 28, 23, 59).getTime())).toBe(
-      'run-tracker-backup-2026-10-28.json',
+      'run-tracker-backup-2026-10-28-2359.json',
+    )
+    expect(backupFileName(new Date(2026, 0, 5, 7, 3).getTime())).toBe(
+      'run-tracker-backup-2026-01-05-0703.json',
     )
   })
 })
@@ -128,9 +131,15 @@ describe('buildBackup and parseBackup', () => {
   })
 
   it('changes the backup key when a run gets or loses its session', () => {
-    expect(backupKey('f', [run('a')], [])).not.toBe(
-      backupKey('f', [run('a', { sessionId: 's1' })], []),
-    )
+    expect(backupKey(0, [run('a')], [])).not.toBe(backupKey(0, [run('a', { sessionId: 's1' })], []))
+  })
+
+  it('keeps the backup key over a day, and changes it on the next day', () => {
+    const morning = new Date(2026, 9, 28, 8).getTime()
+    const evening = new Date(2026, 9, 28, 22).getTime()
+    const nextDay = new Date(2026, 9, 29, 8).getTime()
+    expect(backupKey(morning, [run('a')], [])).toBe(backupKey(evening, [run('a')], []))
+    expect(backupKey(morning, [run('a')], [])).not.toBe(backupKey(nextDay, [run('a')], []))
   })
 
   it('keeps the order of the points', () => {
@@ -262,6 +271,7 @@ describe('training programs in the backup', () => {
       goal: 'Sub 2:00',
       weeks: 10,
       startDate: '2027-01-04',
+      colorFamily: 1,
       createdAt: 1,
       updatedAt: 2,
     },
@@ -327,6 +337,20 @@ describe('training programs in the backup', () => {
     expect(read.rejected).toBe(0)
     const none = parseBackup(file([{ ...bundle('p'), skipped: ['other'] }]))
     expect(none.programs[0]).not.toHaveProperty('skipped')
+  })
+
+  it('reads a missing or invalid colour family as null, without rejecting the program (#209)', () => {
+    const { colorFamily: _family, ...older } = bundle('p').program
+    const without = { ...bundle('p'), program: older }
+    const odd = (id: string, colorFamily: unknown) => ({
+      ...bundle(id),
+      program: { ...bundle(id).program, colorFamily },
+    })
+    const read = parseBackup(
+      file([without, odd('q', 4), odd('r', '2'), odd('s', 1.5), odd('t', 3)]),
+    )
+    expect(read.rejected).toBe(0)
+    expect(read.programs.map((b) => b.program.colorFamily)).toEqual([null, null, null, null, 3])
   })
 
   it('still reads a version 1 file, which has no programs', () => {

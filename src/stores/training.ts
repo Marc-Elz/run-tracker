@@ -15,6 +15,7 @@ import {
   type SessionStep,
   type TrainingProgram,
 } from '@/lib/training'
+import { isColorFamily, leastUsedFamily, type ColorFamily } from '@/lib/trainingColors'
 import type { TrainingRepository } from '@/lib/db/trainingRepository'
 import { createMemoryTrainingRepository } from '@/lib/db/memoryTrainingRepository'
 import { followedProgramId, setFollowedProgram } from '@/lib/settings'
@@ -37,19 +38,39 @@ export const useTrainingStore = defineStore('training', () => {
     return program
   }
 
-  async function createProgram(input: ProgramInput): Promise<string> {
+  function checkFamily(family: unknown): ColorFamily {
+    if (!isColorFamily(family)) throw new TrainingError('Pick one of the four colours.')
+    return family
+  }
+
+  /** The family a new program gets unless one is picked: the least-used one (#209) */
+  async function suggestedFamily(): Promise<ColorFamily> {
+    return leastUsedFamily((await repo.listPrograms()).map((p) => p.colorFamily))
+  }
+
+  /** `colorFamily` left out: the least-used one */
+  async function createProgram(input: ProgramInput, colorFamily?: ColorFamily): Promise<string> {
     const checked = checkProgram(input)
+    const family = checkFamily(colorFamily ?? (await suggestedFamily()))
     const now = Date.now()
     const id = crypto.randomUUID()
-    await repo.createProgram({ id, ...checked, createdAt: now, updatedAt: now })
+    await repo.createProgram({
+      id,
+      ...checked,
+      colorFamily: family,
+      createdAt: now,
+      updatedAt: now,
+    })
     return id
   }
 
-  async function updateProgram(id: string, input: ProgramInput) {
+  /** `colorFamily` left out: the program keeps its own */
+  async function updateProgram(id: string, input: ProgramInput, colorFamily?: ColorFamily) {
     const checked = checkProgram(input)
     const program = await requireProgram(id)
+    const family = checkFamily(colorFamily ?? program.colorFamily)
     checkWeeksKeepSessions(checked.weeks, await repo.listSessions(id))
-    await repo.updateProgram({ ...program, ...checked })
+    await repo.updateProgram({ ...program, ...checked, colorFamily: family })
   }
 
   /**
@@ -123,7 +144,9 @@ export const useTrainingStore = defineStore('training', () => {
     createProgram,
     updateProgram,
     deleteProgram,
+    suggestedFamily,
     listSessions: (programId: string) => repo.listSessions(programId),
+    listAllSessions: () => repo.listAllSessions(),
     getSession: (id: string) => repo.getSession(id),
     saveSession,
     deleteSession: (id: string) => repo.deleteSession(id),

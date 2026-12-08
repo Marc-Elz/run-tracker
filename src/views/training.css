@@ -230,6 +230,55 @@ textarea.input {
   background: #1f9d55;
 }
 
+/* A program's colour family (#209): four ramps, the chosen one outlined */
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.5rem;
+}
+
+.swatches__btn {
+  position: relative;
+  min-height: 3.5rem;
+  padding: 0.5rem;
+  border: 3px solid transparent;
+  border-radius: 1rem;
+  background: #1a2027;
+}
+
+.swatches__btn--on {
+  border-color: #f4f6f8;
+}
+
+.swatches__ramp {
+  display: block;
+  height: 100%;
+  min-height: 1.75rem;
+  border-radius: 0.5rem;
+}
+
+/* How many other programs use this colour */
+.swatches__count {
+  position: absolute;
+  top: -0.5rem;
+  right: -0.4rem;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.35rem;
+  box-sizing: border-box;
+  border-radius: 0.75rem;
+  background: #f4f6f8;
+  color: #101418;
+  font-size: 0.85rem;
+  font-weight: 800;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+.swatches__shared {
+  color: #f4f6f8;
+}
+
 /* A session with a finished run */
 .done {
   margin: 1rem 1.5rem 0;

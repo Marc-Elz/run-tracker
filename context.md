@@ -89,9 +89,10 @@ Outside the phases, the **Refinements** milestone (created 2026-10-28) holds low
 - Map key for shared builds (#197, from #180, decided 2026-11-30): the release APK ships without a MapTiler key, and whoever installs it pastes one into Settings. The free plan allows only one active key (#165), and a key inside a public APK can be pulled out and used up, so I share mine privately with the few people I give the app to. A Settings key wins over the build's `VITE_MAPTILER_KEY`, so dev and debug builds work as before. The key stays in `localStorage` and out of backups; each map reads it when it opens, so no reload is needed.
 - Run colours by training (#210, for #209 and #181, decided 2026-11-30): each program stores one of four fixed colour families (slots 90° apart, at most 60° wide); a new program gets the least-used one and it can be changed by hand. Sessions step through their family by week and session, light to dark; free runs are grey. One `src/lib` helper serves the heatmap and History. Chosen with a mock heatmap over splitting the whole wheel among the programs on the map (programs lose their group look, and colours shift as programs are added) and over deriving the family from creation order (clashes can't be fixed).
 - Android only, no iOS (#214, decided 2026-12-01): the Apple Developer Program ($99/year, needed to get a build onto an iPhone through TestFlight) is not worth it for a personal app. The code stays iOS-ready (all Capacitor plugins in use support iOS); revisit if iPhone users need the app.
+- First release is v0.1.0, not v1.0 (#180, decided 2026-12-07): I see the app as alpha, and to me 1.0 means something that can be released in an app store. It is a sideloaded APK on GitHub Releases, marked pre-release. What makes it 1.0 is still open; a Play Store listing would probably wait until then.
 
 ## Pending decisions
-- **How much run recording moves to native code** (#83): v1.0 ships with option 1 (recording stays in JavaScript, ask for the Unrestricted battery setting) as an interim choice; the issue stays open for a later decision.
+- **How much run recording moves to native code** (#83): the first release (v0.1.0) ships with option 1 (recording stays in JavaScript, ask for the Unrestricted battery setting) as an interim choice; the issue stays open for a later decision.
 
 ## Open questions
 - App name?

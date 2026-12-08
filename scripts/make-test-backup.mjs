@@ -9,8 +9,10 @@
 // --demo writes the seed file of the web demo (#162), src/demo/demo-backup.json:
 //   node scripts/make-test-backup.mjs src/demo/demo-backup.json 12 400 --demo
 // Its runs have no name (like real ones), a fix every 5 s to keep the file small, lengths that
-// vary per run, and fixed ids and times so regenerating gives the same file. It also holds one
-// sample training program. The demo moves all times to just before today when it loads.
+// vary per run, and fixed ids and times so regenerating gives the same file. It also holds two
+// sample training programs in different colour families, with most runs linked to their sessions
+// (#225), so the heatmap's Training mode shows a gradient per program. The demo moves all times to
+// just before today when it loads.
 import { randomUUID } from 'node:crypto'
 import { writeFileSync } from 'node:fs'
 
@@ -158,21 +160,9 @@ for (let i = 0; i < runCount; i++) {
   })
 }
 
-/** One small sample program for the demo: four weeks of an easy run, intervals and a long run */
-function demoProgram() {
-  const program = {
-    id: newId(),
-    name: '5K builder',
-    goal: 'Run 5 km without stopping',
-    weeks: 4,
-    // Two weeks before `now`; the app moves it along with the runs
-    startDate: new Date(now - 14 * DAY).toISOString().slice(0, 10),
-    createdAt: now - 15 * DAY,
-    updatedAt: now - 15 * DAY,
-  }
-  const sessions = []
-  const steps = []
-  const step = (sessionId, position, fields) =>
+/** A session's steps, filled in with the fields a step leaves empty */
+function stepMaker(steps) {
+  return (sessionId, position, fields) =>
     steps.push({
       id: newId(),
       sessionId,
@@ -185,6 +175,27 @@ function demoProgram() {
       span: null,
       ...fields,
     })
+}
+
+/**
+ * The followed sample program: four weeks of an easy run, intervals and a long run, started two
+ * weeks before `now`, so half of it is done and the Run screen has a next session. Blue.
+ */
+function demoProgram() {
+  const program = {
+    id: newId(),
+    name: '5K builder',
+    goal: 'Run 5 km without stopping',
+    weeks: 4,
+    // Two weeks before `now`; the app moves it along with the runs
+    startDate: new Date(now - 14 * DAY).toISOString().slice(0, 10),
+    createdAt: now - 15 * DAY,
+    updatedAt: now - 15 * DAY,
+    colorFamily: 0,
+  }
+  const sessions = []
+  const steps = []
+  const step = stepMaker(steps)
   for (let week = 1; week <= program.weeks; week++) {
     const easy = { id: newId(), programId: program.id, week, position: 0, type: 'easy', title: 'Easy run', notes: null }
     step(easy.id, 0, { kind: 'run', targetKind: 'duration', targetValue: (20 + week * 5) * 60, paceMin: 330, paceMax: 370 })
@@ -213,9 +224,70 @@ function demoProgram() {
   return { program, sessions, steps }
 }
 
+/**
+ * An earlier, finished sample program: the two weeks just before the 5K builder, in another colour
+ * family (orange), so the heatmap shows two gradients. Week 2 is lighter: an easy and a long run.
+ */
+function earlierProgram() {
+  const program = {
+    id: newId(),
+    name: '10K base',
+    goal: 'Build up to 10 km at an easy pace',
+    weeks: 2,
+    startDate: new Date(now - 28 * DAY).toISOString().slice(0, 10),
+    createdAt: now - 30 * DAY,
+    updatedAt: now - 30 * DAY,
+    colorFamily: 1,
+  }
+  const sessions = []
+  const steps = []
+  const step = stepMaker(steps)
+  const session = (week, position, type, title) => {
+    const s = { id: newId(), programId: program.id, week, position, type, title, notes: null }
+    sessions.push(s)
+    return s.id
+  }
+  step(session(1, 0, 'easy', 'Easy run'), 0, { kind: 'run', targetKind: 'duration', targetValue: 30 * 60, paceMin: 340, paceMax: 380 })
+  const tempo = session(1, 1, 'tempo', 'Tempo run')
+  step(tempo, 0, { kind: 'warmup', targetKind: 'duration', targetValue: 600 })
+  step(tempo, 1, { kind: 'run', targetKind: 'duration', targetValue: 20 * 60, paceMin: 300, paceMax: 320 })
+  step(tempo, 2, { kind: 'cooldown', targetKind: 'duration', targetValue: 600 })
+  step(session(1, 2, 'long', 'Long run'), 0, { kind: 'run', targetKind: 'distance', targetValue: 9000, paceMin: 340, paceMax: 390 })
+  step(session(2, 0, 'easy', 'Easy run'), 0, { kind: 'run', targetKind: 'duration', targetValue: 30 * 60, paceMin: 340, paceMax: 380 })
+  step(session(2, 1, 'long', 'Long run'), 0, { kind: 'run', targetKind: 'distance', targetValue: 7000, paceMin: 340, paceMax: 390 })
+  return { program, sessions, steps }
+}
+
+/**
+ * Links runs to the sessions of each program, week by week: the runs that started in a week,
+ * longest first, go to its sessions from the last one back (the long run is last). Runs left over
+ * in a week, and runs outside every program, stay without a session (grey on the heatmap).
+ */
+function linkRuns(bundles) {
+  for (const { run } of runs) run.sessionId = null
+  for (const { program, sessions } of bundles) {
+    const start = Date.parse(`${program.startDate}T00:00:00Z`)
+    for (let week = 1; week <= program.weeks; week++) {
+      const from = start + (week - 1) * 7 * DAY
+      const inWeek = runs
+        .map((r) => r.run)
+        .filter((r) => r.startedAt >= from && r.startedAt < from + 7 * DAY)
+        .sort((a, b) => b.distanceM - a.distanceM)
+      const ofWeek = sessions.filter((s) => s.week === week).sort((a, b) => b.position - a.position)
+      inWeek.forEach((run, i) => {
+        if (ofWeek[i]) run.sessionId = ofWeek[i].id
+      })
+    }
+  }
+}
+
+// The followed program comes first: the demo follows the first program in the file
+const programs = demo ? [demoProgram(), earlierProgram()] : []
+if (demo) linkRuns(programs)
+
 const text = demo
-  ? JSON.stringify({ format: 'run-tracker-backup', version: 2, exportedAt: now, runs, programs: [demoProgram()] })
+  ? JSON.stringify({ format: 'run-tracker-backup', version: 2, exportedAt: now, runs, programs })
   : JSON.stringify({ format: 'run-tracker-backup', version: 1, exportedAt: now, runs })
 writeFileSync(out, text)
 const kb = (text.length / 1e3).toFixed(0)
-console.log(`${runCount} runs x ~${pointCount} points${demo ? ' + 1 program' : ''}, ${kb} kB -> ${out}`)
+console.log(`${runCount} runs x ~${pointCount} points${demo ? ` + ${programs.length} programs` : ''}, ${kb} kB -> ${out}`)
