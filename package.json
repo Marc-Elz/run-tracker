@@ -1,6 +1,6 @@
 {
   "name": "run-tracker",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -19,6 +19,8 @@
     "android:open": "cap open android",
     "android:run": "npm run android:sync && cap run android --flavor live",
     "android:run:dev": "npm run android:sync && cap run android --flavor dev",
+    "android:run:feat": "npm run android:sync && cap run android --flavor feat",
+    "android:release": "node scripts/build-release.mjs",
     "test:browser": "node scripts/browser-smoke.mjs",
     "doctor": "node scripts/doctor.mjs",
     "make:test-backup": "node scripts/make-test-backup.mjs dummy-runs.backup.json"

@@ -68,11 +68,23 @@ try {
   check('Settings shows metric units', settings.includes('Metric (km, min/km)'))
   check(
     'Settings has no permission buttons in the browser',
-    (await page.locator('.settings .row:not(.cues):not(.auto-pause):not(.backup) button').count()) === 0,
+    (await page.locator('.settings .row:not(.cues):not(.auto-pause):not(.map-key):not(.backup) button').count()) === 0,
   )
   check('Back up is disabled before the first run or program', await page.getByRole('button', { name: 'Back up', exact: true }).isDisabled())
   check('no horizontal scroll at 360 px', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
   if (shots) await page.screenshot({ path: join(shots, 'settings.png') })
+
+  // Map key (#197): shown while the field is edited, dots otherwise; cleared again so the maps below use the build key
+  const keyField = page.getByRole('textbox', { name: 'Map key' })
+  const dots = () => keyField.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-text-security'))
+  await keyField.fill('smoke-test-key')
+  check('the map key shows while it is edited', (await dots()) === 'none', await dots())
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  check('a saved map key is masked', (await dots()) === 'disc', await dots())
+  await keyField.focus()
+  check('tapping the field reveals the map key', (await dots()) === 'none', await dots())
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  check('Clear empties the map key', (await keyField.inputValue()) === '')
   await page.locator('nav a', { hasText: 'History' }).click()
   check('History is empty before the first run', (await page.locator('main').innerText()).includes('No runs yet'))
 

@@ -85,6 +85,46 @@ describe('training screens', () => {
     expect(wrapper.findAll('.empty-week')).toHaveLength(9)
   })
 
+  it('starts a new program on the least-used colour, saves the one picked, and shows it on edit (#209)', async () => {
+    const training = useTrainingStore()
+    await training.createProgram(half, 0)
+    const { wrapper } = await open('/training/new')
+    const checked = () => wrapper.get('.swatches [aria-checked="true"]').attributes('aria-label')
+    expect(checked()).toBe('Orange')
+    await wrapper.get('#program-name').setValue('Ten K')
+    await click(wrapper.get('.swatches [aria-label="Green"]'))
+    expect(checked()).toBe('Green')
+    await click(button(wrapper, 'Save'))
+    const saved = (await training.listPrograms()).find((p) => p.name === 'Ten K')!
+    expect(saved.colorFamily).toBe(3)
+
+    const edit = await open(`/training/${saved.id}/edit`)
+    expect(edit.wrapper.get('.swatches [aria-checked="true"]').attributes('aria-label')).toBe(
+      'Green',
+    )
+  })
+
+  it('shows which other programs use each colour (#209)', async () => {
+    const training = useTrainingStore()
+    await training.createProgram({ ...half, name: 'Five K' }, 0)
+    await training.createProgram({ ...half, name: 'Base' }, 1)
+    const own = await training.createProgram({ ...half, name: 'Ten K' }, 0)
+    const { wrapper } = await open(`/training/${own}/edit`)
+    const count = (name: string) =>
+      wrapper.get(`.swatches [aria-label^="${name}"]`).find('.swatches__count')
+
+    // The program itself is not counted
+    expect(count('Blue').text()).toBe('1')
+    expect(count('Orange').text()).toBe('1')
+    expect(count('Green').exists()).toBe(false)
+    expect(wrapper.get('.swatches [aria-label^="Blue"]').attributes('aria-label')).toBe(
+      'Blue, used by 1 other program',
+    )
+    expect(wrapper.get('.swatches__shared').text()).toBe('Also used by Five K.')
+    await click(wrapper.get('.swatches [aria-label="Green"]'))
+    expect(wrapper.get('.swatches__shared').text()).toBe('No other program uses this colour.')
+  })
+
   it('shows the rule that was broken instead of saving', async () => {
     const { wrapper, router } = await open('/training/new')
     await click(button(wrapper, 'Save'))

@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <!-- Launcher name of the feat copy, so it can be told apart from the normal and DEV apps (#212) -->
+    <string name="app_name">Run Tracker FEAT</string>
+    <string name="title_activity_main">Run Tracker FEAT</string>
+</resources>

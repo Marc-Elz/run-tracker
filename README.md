@@ -6,6 +6,22 @@ Run-tracking Android app built with Vue 3 + Capacitor. See [context.md](context.
 
 **[Try the live demo](https://marc-elz.github.io/run-tracker/)**: the app in a browser, with sample runs, a sample training program and simulated GPS. A reload starts over. See [How the demo differs](#how-the-demo-differs) for what only the phone can do.
 
+**[Install on an Android phone](#install-on-an-android-phone)** from [Releases](https://github.com/Marc-Elz/run-tracker/releases) (an early alpha, v0.x).
+
+## Install on an Android phone
+
+Releases are APK files on [GitHub Releases](https://github.com/Marc-Elz/run-tracker/releases), not in the Play Store. Version 0.x is an early alpha. Needs Android 7 or newer.
+
+1. On the phone, open [Releases](https://github.com/Marc-Elz/run-tracker/releases), and under the newest version (at the top) download `run-tracker-<version>.apk`.
+2. Open the download. Android asks to allow installing apps from your browser (or from My Files): allow it for that app, go back and tap **Install**. If Play Protect warns about an unknown app, choose to install anyway.
+3. Open Run Tracker and allow location and notifications when it asks.
+4. **Battery:** Settings → Apps → Run Tracker → Battery → **Unrestricted**. Otherwise the phone can stop the app during a run.
+5. **Map:** the release has no map key. Get a free key at [MapTiler](https://cloud.maptiler.com/account/keys/) (or use one you were given) and paste it in the app under Settings → Map key. Without a key, runs show on a plain background.
+
+**Your runs and training programs stay on your phone.** No account, nothing is uploaded. Only the map images come from MapTiler, which sees which areas you view. Make a backup now and then with Settings → Backup → **Save to Downloads** (Android 10 and newer; **Share…** on older phones). Uninstalling the app deletes its runs, so back up first.
+
+**Updates:** install the newer APK over the old one; your runs stay. That works only for releases from this page. If you built the app yourself (`npm run android:run`), it is signed with a different key: back up, uninstall it, install the release, then restore the backup in Settings.
+
 ## How the demo differs
 
 The demo is the same code as the phone app, built for the browser. It differs only where the code checks whether it runs inside the Android app (`Capacitor.isNativePlatform()`), and in a few additions behind a demo-only build flag (`VITE_DEMO`).
@@ -35,10 +51,9 @@ The demo is the same code as the phone app, built for the browser. It differs on
 
 Restarted in October 2026 as a portfolio project, with the longer-term goal of becoming an app I would actually use for my own runs. It is built with Claude Code as an agentic workflow (issues, plans and pull requests; see `CLAUDE.md` and `.claude/`).
 
-- **Done:** Phase 1 (MVP) is code-complete: record a run with GPS in the background, show it on a map, store it in SQLite and export it as GPX. The remaining checks are on-device.
-- **In progress / next:** run history, then Strava upload.
-- **Later:** street coverage and route suggestions backed by a home server, and training programs.
-- **Personal use:** not planned for the Play Store.
+- **Works today:** record a run with GPS in the background, auto-pause, run history with maps and a route heatmap, GPX export, backups, training programs with sessions and steps, and spoken cues and pace coaching during a run.
+- **Releases:** v0.x alphas on [GitHub Releases](https://github.com/Marc-Elz/run-tracker/releases) for a few people. A Play Store listing would probably wait for a 1.0.
+- **Later:** Strava upload, street coverage and route suggestions backed by a home server, and other activities next to running.
 
 The roadmap lives in the [milestones](https://github.com/Marc-Elz/run-tracker/milestones).
 
@@ -118,3 +133,12 @@ npm run android:open   # or open the project in Android Studio
 ```
 
 Run `npm run android:sync` after changing web code or installing Capacitor plugins.
+
+## Build a release
+
+Releases are built locally on a PC that has the release key; CI never sees it (#180).
+
+1. **Once per PC:** copy `run-tracker-release.jks` from the password manager to `~/.android/` (next to `debug.keystore`, not into the repo). Copy `android/keystore.properties.example` to `android/keystore.properties` (gitignored) and fill in the passwords. `npm run doctor` then shows the key's fingerprint under "Release keystore": it must be the same on every PC. If the key is lost, no update can install over an installed release again.
+2. Set the new version in `package.json` (`npm version <x.y.z> --no-git-tag-version`). Android's `versionCode` is worked out from it (major × 10000 + minor × 100 + patch) and must go up with every release.
+3. `npm run android:release`. It type-checks, builds the web app without a map key (`.env.release`), stops if a key ends up in the build anyway, then writes the signed `release/run-tracker-<version>.apk` and prints its certificate fingerprint.
+4. Publish from `main`: `gh release create v<version> --prerelease --target main release/run-tracker-<version>.apk --notes-file <notes>` (drop `--prerelease` from 1.0 on).

@@ -13,7 +13,8 @@ import type { RunStep } from '@/lib/stepProgress'
 import type { RunPause } from '@/lib/runPauses'
 import type { ProgramBundle, TrainingProgram } from '@/lib/training'
 import type { ImportOutcome } from '@/lib/db/trainingRepository'
-import { reshareFile, shareFile } from '@/lib/shareRun'
+import { cacheFileExists, reshareFile, shareFile, writeCacheFile } from '@/lib/shareRun'
+import { saveToDownloads, savesNatively } from '@/lib/saveToDownloads'
 
 /** Runs come from the run store, programs from the training store (see `stores/backup.ts`) */
 export interface BackupSource {
@@ -77,45 +78,64 @@ export async function* backupPieces(
   yield BACKUP_FOOTER
 }
 
-/** A backup file already written to the cache, to share again while nothing has changed. */
+/** A backup file already written to the cache, to use again while nothing has changed. */
 export interface PreparedBackup {
   key: string
   fileName: string
   uri: string
 }
 
+/** Share opens the share sheet; downloads saves to the phone's Download folder (#220) */
+export type BackupDestination = 'share' | 'downloads'
+
 export interface BackupOutcome {
   /** How many runs and programs the backup holds (both 0: nothing to back up) */
   runs: number
   programs: number
   prepared: PreparedBackup | null
+  /** The name the file got in the phone's Download folder; null when not saved there */
+  savedAs: string | null
 }
 
+const BACKUP_MIME = 'application/json'
+
 /**
- * Share a backup of all finished runs and all training programs. With the result of an earlier
- * call and no change since, the file written then is shared again instead of being built again.
+ * Share a backup of all finished runs and all training programs, or save it to Downloads. With
+ * the result of an earlier call and no change since, the file written then is used again instead
+ * of being built again. In the browser both destinations download the file.
  */
 export async function backUpRuns(
   source: BackupSource,
   now = Date.now(),
   onProgress?: Progress,
   previous: PreparedBackup | null = null,
+  destination: BackupDestination = 'share',
 ): Promise<BackupOutcome> {
   const runs = await source.listFinished()
   const programs = await source.listPrograms()
   const counts = { runs: runs.length, programs: programs.length }
-  if (runs.length === 0 && programs.length === 0) return { ...counts, prepared: null }
+  if (runs.length === 0 && programs.length === 0)
+    return { ...counts, prepared: null, savedAs: null }
   const fileName = backupFileName(now)
-  const key = backupKey(fileName, runs, programs)
-  if (previous?.key === key && (await reshareFile(fileName, previous.uri))) {
-    return { ...counts, prepared: previous }
+  const key = backupKey(now, runs, programs)
+  const pieces = () => backupPieces(runs, source, now, onProgress)
+
+  if (destination === 'share' || !savesNatively()) {
+    if (previous?.key === key && (await reshareFile(previous.fileName, previous.uri))) {
+      return { ...counts, prepared: previous, savedAs: null }
+    }
+    const uri = await shareFile(fileName, pieces(), BACKUP_MIME)
+    return { ...counts, prepared: uri === null ? null : { key, fileName, uri }, savedAs: null }
   }
-  const uri = await shareFile(
-    fileName,
-    backupPieces(runs, source, now, onProgress),
-    'application/json',
-  )
-  return { ...counts, prepared: uri === null ? null : { key, fileName, uri } }
+
+  const reuse =
+    previous !== null && previous.key === key && (await cacheFileExists(previous.fileName))
+  const prepared = reuse
+    ? previous
+    : { key, fileName, uri: await writeCacheFile(fileName, pieces()) }
+  // Saved under the current time even when the cache file is an earlier one
+  const savedAs = await saveToDownloads(prepared.fileName, fileName, BACKUP_MIME)
+  return { ...counts, prepared, savedAs }
 }
 
 /**

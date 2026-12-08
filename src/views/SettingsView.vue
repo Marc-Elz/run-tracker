@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useAppResume } from '@/composables/useAppResume'
 import { openAppSettings, requestLocationPermission } from '@/lib/gps'
 import { askBatteryExemption, ensureNotifications, openBatterySettings } from '@/lib/runPower'
@@ -8,18 +8,27 @@ import { CUE_DISTANCE_OPTIONS, CUE_TIME_OPTIONS, cueText } from '@/lib/cues'
 import {
   autoPause,
   cueConfig,
+  mapKeySetting,
   setAutoPause,
   setCueConfig,
+  isWalkPace,
+  setMapKey,
   setSlowestRunPace,
+  setSlowestWalk,
   setStepCoaching,
   slowestRunPace,
+  slowestWalk,
   stepCoaching,
   type StepCoaching,
 } from '@/lib/settings'
 import { SLOWEST_RUN_PACE_OPTIONS } from '@/lib/paceCoach'
-import { formatPace } from '@/lib/format'
+import { effectiveWalkFloor, type SlowestWalk, type WalkSuggestion } from '@/lib/walkPace'
+import { formatMinSec, parseMinSec } from '@/lib/training'
+import { formatDayMonth, formatPace } from '@/lib/format'
+import { MAP_KEY_PROVIDER, MAP_KEY_SIGNUP_URL, mapKeySource } from '@/lib/mapStyle'
 import { speak } from '@/lib/speech'
 import { useBackupStore } from '@/stores/backup'
+import { useRunStore } from '@/stores/run'
 
 type Tone = 'ok' | 'warn' | 'unknown' | 'info'
 interface Row {
@@ -58,7 +67,41 @@ onMounted(refresh)
 useAppResume(refresh)
 
 const backup = useBackupStore()
+
+// Map key (#197): the web demo has a keyless map of its own, so it has no field
+const demo = import.meta.env.VITE_DEMO === 'true'
+const keyDraft = ref(mapKeySetting.value ?? '')
+const keySource = computed(() => mapKeySource(mapKeySetting.value))
+const keyStatus = computed(
+  () =>
+    ({
+      settings: 'Using your key.',
+      build: 'Using the key built into this app.',
+      none: 'No key: maps show only the route.',
+    })[keySource.value ?? 'none'],
+)
+const keyChanged = computed(() => keyDraft.value.trim() !== (mapKeySetting.value ?? ''))
+// The key shows as dots except while the field is being edited, so a screenshot of Settings
+// doesn't give it away and a typo can still be fixed in place. It stays a text field (masked by
+// CSS, not type="password") so the phone doesn't offer to save it as a password.
+const keyEditing = ref(false)
+
+function saveMapKey() {
+  setMapKey(keyDraft.value)
+  keyDraft.value = mapKeySetting.value ?? ''
+}
+
+function saveAndLeave(event: KeyboardEvent) {
+  saveMapKey()
+  ;(event.target as HTMLInputElement).blur()
+}
+
+function clearMapKey() {
+  setMapKey(null)
+  keyDraft.value = ''
+}
 onMounted(backup.countItems)
+onMounted(backup.checkDownloads)
 
 function restore(event: Event) {
   const input = event.target as HTMLInputElement
@@ -190,9 +233,61 @@ const COACHING_OPTIONS: { value: StepCoaching; label: string }[] = [
 ]
 const coachingHint = computed(() =>
   stepCoaching.value === 'pace'
-    ? 'Spoken steps and a vibration, plus "Faster" or "Slower" when you stay off a step\'s target pace. A run step without a pace only hears "Faster" when slower than the pace above.'
+    ? 'Spoken steps and a vibration, plus "Faster" or "Slower" when you stay off a step\'s target pace ("Walk faster" or "Walk slower" on a walk step). A step without a pace only hears it when slower than its slowest pace.'
     : 'Spoken steps, warnings and a vibration in a training session.',
 )
+
+// "Slowest walk" (#153): a typed pace, else the one suggested from recent walks
+const runStore = useRunStore()
+const walkSuggestion = ref<WalkSuggestion | null>(null)
+onMounted(async () => {
+  try {
+    walkSuggestion.value = await runStore.loadWalkSuggestion()
+  } catch (err) {
+    console.warn('[db] could not load recent walks', err)
+  }
+})
+const suggestedWalk = computed(() =>
+  walkSuggestion.value && 'pace' in walkSuggestion.value ? walkSuggestion.value : null,
+)
+const noWalkSuggestion = computed(() => {
+  const s = walkSuggestion.value
+  if (!s || !('reason' in s)) return ''
+  const start = slowestWalk.value.typed === null ? ' Type a pace to start.' : ''
+  return `No suggestion yet: ${s.reason}.${start}`
+})
+const newerWalkSuggestion = computed(
+  () => effectiveWalkFloor(slowestWalk.value, walkSuggestion.value).newerSuggestion,
+)
+const walkText = ref('')
+const walkError = ref<string | null>(null)
+watch(
+  () => slowestWalk.value.typed,
+  (typed) => {
+    walkText.value = typed === null ? '' : formatMinSec(typed)
+    walkError.value = null
+  },
+  { immediate: true },
+)
+const updateWalk = (change: Partial<SlowestWalk>) =>
+  setSlowestWalk({ ...slowestWalk.value, ...change })
+
+/** Save the typed pace when it is valid; an empty field follows the suggestion */
+function saveWalkText() {
+  if (walkText.value.trim() === '') {
+    walkError.value = null
+    if (slowestWalk.value.typed !== null) updateWalk({ typed: null })
+    return
+  }
+  const pace = parseMinSec(walkText.value)
+  if (!isWalkPace(pace)) {
+    walkError.value = 'Enter a pace from 6:00 to 20:00 per km, for example 10:30.'
+    return
+  }
+  walkError.value = null
+  if (pace === slowestWalk.value.typed) walkText.value = formatMinSec(pace)
+  else updateWalk({ typed: pace })
+}
 
 const summary = computed(() => {
   if (status.value === undefined) return ''
@@ -281,6 +376,56 @@ const summary = computed(() => {
           {{ formatPace(pace) }}
         </button>
       </div>
+      <div v-if="stepCoaching === 'pace'" class="walk">
+        <div class="choice" role="group" aria-label="Slowest walk">
+          <span class="choice__label">Slowest walk</span>
+          <button
+            v-for="on in [false, true]"
+            :key="String(on)"
+            class="btn btn--choice"
+            :aria-pressed="slowestWalk.on === on"
+            @click="updateWalk({ on })"
+          >
+            {{ on ? 'On' : 'Off' }}
+          </button>
+        </div>
+        <template v-if="slowestWalk.on">
+          <div class="walk__field">
+            <input
+              v-model="walkText"
+              class="input"
+              type="text"
+              aria-label="Slowest walk pace"
+              :placeholder="suggestedWalk ? formatPace(suggestedWalk.pace) : 'min:s'"
+              @change="saveWalkText"
+            />
+            <span class="walk__unit">min/km</span>
+            <button
+              v-if="slowestWalk.typed !== null"
+              class="btn btn--quiet walk__clear"
+              @click="updateWalk({ typed: null })"
+            >
+              Clear
+            </button>
+          </div>
+          <p v-if="walkError" class="field-error" role="alert">{{ walkError }}</p>
+          <div v-if="suggestedWalk" class="walk__suggestion">
+            <p class="hint">
+              Suggested {{ formatPace(suggestedWalk.pace) }}, from {{ suggestedWalk.runs }}
+              {{ suggestedWalk.runs === 1 ? 'walk' : 'walks' }} since
+              {{ formatDayMonth(suggestedWalk.since) }}
+            </p>
+            <button
+              v-if="newerWalkSuggestion !== null"
+              class="btn btn--quiet walk__use"
+              @click="updateWalk({ typed: newerWalkSuggestion })"
+            >
+              Use
+            </button>
+          </div>
+          <p v-else-if="noWalkSuggestion" class="hint">{{ noWalkSuggestion }}</p>
+        </template>
+      </div>
       <p class="hint">{{ coachingHint }}</p>
       <button class="btn btn--quiet" @click="testCue">Test cue</button>
     </section>
@@ -304,19 +449,65 @@ const summary = computed(() => {
       </div>
     </section>
 
+    <section v-if="!demo" class="row map-key" aria-labelledby="map-key-title">
+      <h2 id="map-key-title">Map key</h2>
+      <p>
+        Maps need a {{ MAP_KEY_PROVIDER }} key. Get a free one at
+        <a :href="MAP_KEY_SIGNUP_URL" target="_blank" rel="noopener">{{ MAP_KEY_SIGNUP_URL }}</a
+        >.
+      </p>
+      <input
+        v-model="keyDraft"
+        class="input"
+        :class="{ 'input--masked': !keyEditing }"
+        type="text"
+        aria-label="Map key"
+        autocomplete="off"
+        autocapitalize="off"
+        spellcheck="false"
+        @focus="keyEditing = true"
+        @blur="keyEditing = false"
+        @keydown.enter="saveAndLeave"
+      />
+      <div class="choice">
+        <button class="btn btn--choice" :disabled="!keyChanged" @click="saveMapKey">Save</button>
+        <button
+          class="btn btn--quiet btn--choice"
+          :disabled="mapKeySetting === null"
+          @click="clearMapKey"
+        >
+          Clear
+        </button>
+      </div>
+      <p class="status" data-testid="map-key-status">{{ keyStatus }}</p>
+      <p class="hint">
+        Kept on this phone only, not in backups. Maps you open after this use the new key.
+      </p>
+    </section>
+
     <section class="row backup" aria-labelledby="backup-title">
       <h2 id="backup-title">Backup</h2>
       <p>
         Your runs and training programs live only on this phone. Save them to a file you can keep
         elsewhere.
       </p>
-      <button
-        class="btn"
-        :disabled="backup.blocked || backup.nothingToBackUp"
-        @click="backup.backUp"
-      >
-        Back up
-      </button>
+      <div class="backup-actions">
+        <button
+          v-if="backup.downloadsAvailable"
+          class="btn"
+          :disabled="backup.blocked || backup.nothingToBackUp"
+          @click="backup.backUp('downloads')"
+        >
+          Save to Downloads
+        </button>
+        <button
+          :class="backup.downloadsAvailable ? 'btn btn--quiet' : 'btn'"
+          :disabled="backup.blocked || backup.nothingToBackUp"
+          @click="backup.backUp('share')"
+        >
+          Share…
+        </button>
+      </div>
       <label class="btn btn--quiet btn--label" :aria-disabled="backup.blocked">
         Restore from backup
         <input
@@ -434,6 +625,22 @@ p {
   font-size: 1rem;
 }
 
+/* Save takes the room, Share sits beside it */
+.backup-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.backup-actions .btn {
+  flex: 1 1 auto;
+}
+
+.backup-actions .btn--quiet {
+  flex: 0 0 auto;
+  min-height: 3.5rem;
+  padding: 0 1.25rem;
+}
+
 .btn--label {
   position: relative;
   display: flex;
@@ -461,6 +668,29 @@ p {
   color: #4cc38a;
 }
 
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0 1rem;
+  border: 2px solid #3b4652;
+  border-radius: 1rem;
+  background: #101418;
+  color: #f4f6f8;
+  font: inherit;
+  font-size: 1rem;
+  color-scheme: dark;
+}
+
+.input--masked {
+  -webkit-text-security: disc;
+}
+
+.map-key a {
+  color: #8cc4ff;
+  overflow-wrap: anywhere;
+}
+
 .choice {
   display: flex;
   flex-wrap: wrap;
@@ -485,5 +715,50 @@ p {
 
 .btn:disabled {
   opacity: 0.6;
+}
+
+.walk {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.walk__field,
+.walk__suggestion {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.walk__field .input {
+  box-sizing: border-box;
+  width: 7rem;
+  min-height: 3.5rem;
+  padding: 0 1rem;
+  border: 2px solid #3b4652;
+  border-radius: 1rem;
+  background: #101418;
+  color: #f4f6f8;
+  font: inherit;
+  font-size: 1.1rem;
+  color-scheme: dark;
+}
+
+.walk__unit {
+  color: #9aa5b1;
+}
+
+.walk__clear,
+.walk__use {
+  margin-left: auto;
+  padding: 0 1rem;
+}
+
+.walk__suggestion .hint {
+  flex: 1;
+}
+
+.field-error {
+  color: #ff9b9b;
 }
 </style>

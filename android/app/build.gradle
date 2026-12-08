@@ -1,4 +1,20 @@
+import groovy.json.JsonSlurper
+
 apply plugin: 'com.android.application'
+
+// The version lives in package.json only (#180). versionCode must go up with every release, or
+// Android won't install the update over the old one: major * 10000 + minor * 100 + patch.
+def appVersion = new JsonSlurper().parse(rootProject.file('../package.json')).version
+def (vMajor, vMinor, vPatch) = appVersion.tokenize('.').collect { it.replaceAll(/\D.*/, '') as int }
+
+// Release signing (#180). The key and its passwords live in android/keystore.properties, which is
+// gitignored (see keystore.properties.example). Without that file the release build is unsigned;
+// debug builds are signed with ~/.android/debug.keystore as before.
+def keystorePropsFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
 
 android {
     namespace = "com.runtracker.app"
@@ -7,8 +23,8 @@ android {
         applicationId "com.runtracker.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode vMajor * 10000 + vMinor * 100 + vPatch
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,9 +32,11 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // Two installable copies (#184): "live" is the normal app, "dev" installs next to it
-    // with its own id, launcher name and database, so a PR build doesn't replace the copy
-    // being tested. Its name is overridden in src/dev/res/values/strings.xml.
+    // Three installable copies, each with its own id, launcher name and database:
+    // "live" is the normal app; "dev" (#184) holds the dev-build mix of PRs being tested,
+    // so a PR build doesn't replace the copy in use; "feat" (#212) holds one feature branch,
+    // so a schema migration there can't lock DEV's database to a newer version.
+    // Names and icon colours are overridden in src/<flavor>/res/values/.
     flavorDimensions = ["copy"]
     productFlavors {
         live {
@@ -28,9 +46,26 @@ android {
             dimension "copy"
             applicationIdSuffix ".dev"
         }
+        feat {
+            dimension "copy"
+            applicationIdSuffix ".feat"
+        }
+    }
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            release {
+                storeFile file(keystoreProps['storeFile'].replaceFirst(/^~/, System.getProperty('user.home')))
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
     }
     buildTypes {
         release {
+            if (keystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

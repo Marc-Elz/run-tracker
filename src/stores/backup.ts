@@ -4,10 +4,12 @@ import { BackupError } from '@/lib/backup'
 import {
   backUpRuns,
   restoreRuns,
+  type BackupDestination,
   type BackupSource,
   type BackupTarget,
   type PreparedBackup,
 } from '@/lib/backupRuns'
+import { canSaveToDownloads } from '@/lib/saveToDownloads'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
 
@@ -47,8 +49,10 @@ export const useBackupStore = defineStore('backup', () => {
   const finishedCount = ref<number | null>(null)
   const programCount = ref<number | null>(null)
   const nothingToBackUp = computed(() => finishedCount.value === 0 && programCount.value === 0)
-  // The last backup file written; shared again, not rebuilt, while the runs are unchanged
+  // The last backup file written; used again, not rebuilt, while the runs are unchanged
   let prepared: PreparedBackup | null = null
+  // "Save to Downloads" needs Android 10+ on the phone (#220); shown until checked
+  const downloadsAvailable = ref(true)
 
   // A long restore would hold up the writes of a run in progress
   const runActive = computed(() => run.status === 'running' || run.status === 'paused')
@@ -67,7 +71,11 @@ export const useBackupStore = defineStore('backup', () => {
     }
   }
 
-  async function backUp() {
+  async function checkDownloads() {
+    downloadsAvailable.value = await canSaveToDownloads()
+  }
+
+  async function backUp(destination: BackupDestination = 'share') {
     if (blocked.value) return
     busy.value = true
     message.value = ''
@@ -79,12 +87,16 @@ export const useBackupStore = defineStore('backup', () => {
           message.value = `Backing up ${done} of ${total} runs…`
         },
         prepared,
+        destination,
       )
       prepared = outcome.prepared
+      const items = itemsText(outcome.runs, outcome.programs)
       message.value =
         outcome.runs === 0 && outcome.programs === 0
           ? 'Nothing to back up'
-          : `Backed up ${itemsText(outcome.runs, outcome.programs)}`
+          : outcome.savedAs !== null
+            ? `Saved ${items} to Download/${outcome.savedAs}`
+            : `Backed up ${items}`
     } catch (err) {
       console.warn('Backup failed', err)
       message.value = 'Backup failed. Try again.'
@@ -129,7 +141,9 @@ export const useBackupStore = defineStore('backup', () => {
     nothingToBackUp,
     runActive,
     blocked,
+    downloadsAvailable,
     countItems,
+    checkDownloads,
     backUp,
     restore,
   }

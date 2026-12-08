@@ -5,7 +5,7 @@ import { createSqliteRunRepository } from '../sqliteRunRepository'
 import { createSqliteTrainingRepository } from '../sqliteTrainingRepository'
 import { MIGRATIONS, migrate } from '../migrations'
 import type { RunRecord, RunRepository } from '../runRepository'
-import { nodeSqlite, openTestDb, programSnapshot } from './nodeSqlite'
+import { insertLegacyProgram, nodeSqlite, openTestDb, programSnapshot } from './nodeSqlite'
 
 const run = (id: string, over: Partial<RunRecord> = {}): RunRecord => ({
   id,
@@ -143,15 +143,11 @@ describe.skipIf(!nodeSqlite)('run steps on real SQLite', () => {
       await db.execute(`${sql}PRAGMA user_version = ${i + 1};\n`)
     }
     const training = createSqliteTrainingRepository(db)
-    await training.createProgram({
-      id: 'p',
-      name: 'Plan',
-      goal: null,
-      weeks: 2,
-      startDate: null,
-      createdAt: 1,
-      updatedAt: 1,
-    })
+    // Through SQL: the repository writes columns this old schema does not have yet (#209)
+    await db.run(
+      `INSERT INTO training_programs (id, name, goal, weeks, start_date, created_at, updated_at)
+       VALUES ('p', 'Plan', NULL, 2, NULL, 1, 1)`,
+    )
     await training.saveSession({
       id: 's',
       programId: 'p',
@@ -196,15 +192,11 @@ describe.skipIf(!nodeSqlite)('several runs per session on real SQLite (#116)', (
     const db = openTestDb()
     await migrate(db)
     const training = createSqliteTrainingRepository(db)
-    await training.createProgram({
-      id: 'p',
-      name: 'Plan',
-      goal: null,
-      weeks: 1,
-      startDate: null,
-      createdAt: 1,
-      updatedAt: 1,
-    })
+    // Through SQL: the repository writes columns this old schema does not have yet (#209)
+    await db.run(
+      `INSERT INTO training_programs (id, name, goal, weeks, start_date, created_at, updated_at)
+       VALUES ('p', 'Plan', NULL, 1, NULL, 1, 1)`,
+    )
     await training.saveSession({
       id: 's',
       programId: 'p',
@@ -239,12 +231,13 @@ describe.skipIf(!nodeSqlite)('several runs per session on real SQLite (#116)', (
       await db.execute(`${sql}PRAGMA user_version = ${i + 1};\n`)
     }
     const training = createSqliteTrainingRepository(db)
-    await training.createProgram({
+    await insertLegacyProgram(db, {
       id: 'p',
       name: 'Plan',
       goal: null,
       weeks: 1,
       startDate: null,
+      colorFamily: 0,
       createdAt: 1,
       updatedAt: 1,
     })

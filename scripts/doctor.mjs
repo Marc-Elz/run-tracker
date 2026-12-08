@@ -228,6 +228,45 @@ add(
   `Before the first build copy debug.keystore from your other PC to ${keystore} (not into the repo), or Gradle creates a new key and installing over the app on the phone will want an uninstall, which wipes the saved runs. Then compare this fingerprint with the other PC.`,
 )
 
+// ---- release keystore ----
+// Only needed on a PC that builds releases (`npm run android:release`, #180). Every release must be
+// signed with this same key, or Android won't install the update over the old one. Optional: a PC
+// without it builds debug, DEV and FEAT as usual.
+const releaseProps = join(root, 'android', 'keystore.properties')
+if (!existsSync(releaseProps)) {
+  add('optional', 'Release keystore', true, 'not set up (only needed to build releases)')
+} else {
+  const props = Object.fromEntries(
+    readFileSync(releaseProps, 'utf8')
+      .split(/\r?\n/)
+      .map((line) => line.match(/^\s*([\w.]+)\s*=\s*(.*?)\s*$/))
+      .filter(Boolean)
+      .map(([, key, value]) => [key, value]),
+  )
+  const releaseStore = (props.storeFile ?? '').replace(/^~/, home)
+  // The password goes through an environment variable, not the command line
+  const env = { ...process.env, RUN_TRACKER_STOREPASS: props.storePassword ?? '' }
+  const args = ['-list', '-v', '-keystore', q(releaseStore), '-storepass:env', 'RUN_TRACKER_STOREPASS', '-alias', props.keyAlias ?? '']
+  const keytool = keytoolBin ? q(keytoolBin) : 'keytool'
+  const r = !existsSync(releaseStore)
+    ? null
+    : isWin
+      ? spawnSync([keytool, ...args].join(' '), { encoding: 'utf8', shell: true, cwd: root, env })
+      : spawnSync(keytool, args, { encoding: 'utf8', cwd: root, env })
+  const releaseFingerprint = r?.status === 0 ? r.stdout.match(/SHA256:\s*([0-9A-F:]+)/i)?.[1] : undefined
+  add(
+    'optional',
+    'Release keystore',
+    !!releaseFingerprint,
+    releaseFingerprint
+      ? `SHA256 ${releaseFingerprint}`
+      : existsSync(releaseStore)
+        ? `${releaseStore} exists but could not be read (password or keyAlias in android/keystore.properties?)`
+        : `${releaseStore || 'storeFile'} not found`,
+    'Copy run-tracker-release.jks from your password manager to the storeFile path in android/keystore.properties, then compare this fingerprint with the other PCs.',
+  )
+}
+
 // ---- map key ----
 const envLocal = existsSync(join(root, '.env.local')) ? readFileSync(join(root, '.env.local'), 'utf8') : ''
 add(

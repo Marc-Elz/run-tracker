@@ -13,6 +13,12 @@ import {
   type SlowestRunPace,
 } from '@/lib/paceCoach'
 import { toPreset, withDefaultPreset, type TimerPreset } from '@/lib/timer'
+import {
+  DEFAULT_SLOWEST_WALK,
+  WALK_PACE_MAX,
+  WALK_PACE_MIN,
+  type SlowestWalk,
+} from '@/lib/walkPace'
 
 const CUES_KEY = 'run-tracker.cues'
 
@@ -129,6 +135,44 @@ export function setSlowestRunPace(next: SlowestRunPace) {
   }
 }
 
+const SLOWEST_WALK_KEY = 'run-tracker.slowest-walk'
+
+/** A typed walk pace in range, whole seconds; anything else is no typed pace */
+export function isWalkPace(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= WALK_PACE_MIN &&
+    value <= WALK_PACE_MAX
+  )
+}
+
+/** "Slowest walk" for walk steps (#153); off unless switched on, a bad field falls back alone */
+export function loadSlowestWalk(): SlowestWalk {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(SLOWEST_WALK_KEY) ?? 'null')
+    if (typeof raw !== 'object' || raw === null) return { ...DEFAULT_SLOWEST_WALK }
+    const { on, typed } = raw as Record<string, unknown>
+    return {
+      on: typeof on === 'boolean' ? on : DEFAULT_SLOWEST_WALK.on,
+      typed: isWalkPace(typed) ? typed : null,
+    }
+  } catch {
+    return { ...DEFAULT_SLOWEST_WALK }
+  }
+}
+
+export const slowestWalk = ref<SlowestWalk>(loadSlowestWalk())
+
+export function setSlowestWalk(next: SlowestWalk) {
+  slowestWalk.value = next
+  try {
+    localStorage.setItem(SLOWEST_WALK_KEY, JSON.stringify(next))
+  } catch (err) {
+    console.warn('Could not save settings', err)
+  }
+}
+
 const AUTO_PAUSE_KEY = 'run-tracker.auto-pause'
 
 /** Auto-pause when standing still (#154), on every run, free or session; on unless switched off */
@@ -180,4 +224,61 @@ export function setTimerPresets(next: TimerPreset[]): boolean {
   }
   timerPresets.value = list
   return true
+}
+
+const MAP_KEY_KEY = 'run-tracker.map-key'
+
+/** A blank key is no key; a pasted key loses the spaces around it */
+function cleanMapKey(key: string | null): string | null {
+  const trimmed = key?.trim() ?? ''
+  return trimmed === '' ? null : trimmed
+}
+
+/**
+ * Map key typed into Settings (#197), for builds that ship without one. Kept on this phone only:
+ * settings live outside the database, so a backup never holds it.
+ */
+export function loadMapKey(): string | null {
+  try {
+    return cleanMapKey(localStorage.getItem(MAP_KEY_KEY))
+  } catch {
+    return null
+  }
+}
+
+export const mapKeySetting = ref<string | null>(loadMapKey())
+
+/** Save a key, or clear it with null or a blank one */
+export function setMapKey(key: string | null) {
+  const next = cleanMapKey(key)
+  mapKeySetting.value = next
+  try {
+    if (next === null) localStorage.removeItem(MAP_KEY_KEY)
+    else localStorage.setItem(MAP_KEY_KEY, next)
+  } catch (err) {
+    console.warn('Could not save settings', err)
+  }
+}
+
+const HEATMAP_MODE_KEY = 'run-tracker.heatmap-mode'
+export type HeatmapMode = 'heat' | 'training'
+
+/** How the heatmap colours routes (#209): all one heat colour, or by training; heat at first */
+export function loadHeatmapMode(): HeatmapMode {
+  try {
+    return localStorage.getItem(HEATMAP_MODE_KEY) === 'training' ? 'training' : 'heat'
+  } catch {
+    return 'heat'
+  }
+}
+
+export const heatmapMode = ref<HeatmapMode>(loadHeatmapMode())
+
+export function setHeatmapMode(mode: HeatmapMode) {
+  heatmapMode.value = mode
+  try {
+    localStorage.setItem(HEATMAP_MODE_KEY, mode)
+  } catch (err) {
+    console.warn('Could not save settings', err)
+  }
 }

@@ -26,8 +26,20 @@ export async function shareFile(
     return null
   }
 
-  // Written piece by piece: handing a large file to the plugin as one string ran the app out of
-  // memory (a 78 MB backup crashed it)
+  const uri = await writeCacheFile(fileName, content)
+  await openShareSheet(fileName, uri)
+  return uri
+}
+
+/**
+ * Write a file to the app cache and return its uri. Native only. Written piece by piece: handing
+ * a large file to the plugin as one string ran the app out of memory (a 78 MB backup crashed it).
+ */
+export async function writeCacheFile(
+  fileName: string,
+  content: string | AsyncIterable<string>,
+): Promise<string> {
+  const pieces = typeof content === 'string' ? [content] : content
   let uri = ''
   for await (const piece of pieces) {
     const options = {
@@ -48,8 +60,18 @@ export async function shareFile(
         encoding: Encoding.UTF8,
       })
     ).uri
-  await openShareSheet(fileName, uri)
   return uri
+}
+
+/** Whether a file written by `writeCacheFile` is still there (Android may clear the cache) */
+export async function cacheFileExists(fileName: string): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false
+  try {
+    await Filesystem.stat({ path: fileName, directory: Directory.Cache })
+    return true
+  } catch {
+    return false
+  }
 }
 
 async function openShareSheet(fileName: string, uri: string): Promise<void> {
@@ -68,12 +90,7 @@ async function openShareSheet(fileName: string, uri: string): Promise<void> {
  * the cache) and has to be written again.
  */
 export async function reshareFile(fileName: string, uri: string): Promise<boolean> {
-  if (!Capacitor.isNativePlatform()) return false
-  try {
-    await Filesystem.stat({ path: fileName, directory: Directory.Cache })
-  } catch {
-    return false
-  }
+  if (!(await cacheFileExists(fileName))) return false
   await openShareSheet(fileName, uri)
   return true
 }

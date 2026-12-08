@@ -1,19 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  heatmapMode,
+  loadHeatmapMode,
+  setHeatmapMode,
   autoPause,
   cueConfig,
   followedProgramId,
   loadAutoPause,
   loadCueConfig,
   loadFollowedProgram,
+  loadMapKey,
+  mapKeySetting,
+  setMapKey,
   loadSlowestRunPace,
+  loadSlowestWalk,
   loadStepCoaching,
   setAutoPause,
   setCueConfig,
   setFollowedProgram,
   setSlowestRunPace,
+  setSlowestWalk,
   setStepCoaching,
   slowestRunPace,
+  slowestWalk,
   stepCoaching,
   loadTimerPresets,
   setTimerPresets,
@@ -69,6 +78,35 @@ describe('cue settings', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(() => setCueConfig({ distanceKm: 2, timeMin: 0 })).not.toThrow()
     expect(cueConfig.value.distanceKm).toBe(2)
+  })
+})
+
+describe('map key (#197)', () => {
+  it('is none at first, survives a restart, and can be cleared', () => {
+    expect(loadMapKey()).toBeNull()
+    setMapKey('  abc123  ')
+    expect(mapKeySetting.value).toBe('abc123')
+    expect(loadMapKey()).toBe('abc123')
+    setMapKey(null)
+    expect(mapKeySetting.value).toBeNull()
+    expect(loadMapKey()).toBeNull()
+  })
+
+  it('treats a blank key as clearing it', () => {
+    setMapKey('abc123')
+    setMapKey('   ')
+    expect(mapKeySetting.value).toBeNull()
+    expect(localStorage.getItem('run-tracker.map-key')).toBeNull()
+  })
+
+  it('reads as none when storage is unavailable', () => {
+    vi.stubGlobal('localStorage', {
+      ...memoryStorage(),
+      getItem: () => {
+        throw new Error('blocked')
+      },
+    })
+    expect(loadMapKey()).toBeNull()
   })
 })
 
@@ -132,6 +170,53 @@ describe('slowest run pace (#103)', () => {
     setSlowestRunPace(600)
     expect(slowestRunPace.value).toBe(600)
     expect(loadSlowestRunPace()).toBe(600)
+  })
+})
+
+describe('slowest walk (#153)', () => {
+  const KEY = 'run-tracker.slowest-walk'
+
+  it('is off by default, with no typed pace', () => {
+    expect(loadSlowestWalk()).toEqual({ on: false, typed: null })
+  })
+
+  it('keeps a choice', () => {
+    setSlowestWalk({ on: true, typed: 635 })
+    expect(slowestWalk.value).toEqual({ on: true, typed: 635 })
+    expect(loadSlowestWalk()).toEqual({ on: true, typed: 635 })
+  })
+
+  it('falls back to the defaults for corrupt or out-of-range values', () => {
+    localStorage.setItem(KEY, '{not json')
+    expect(loadSlowestWalk()).toEqual({ on: false, typed: null })
+    localStorage.setItem(KEY, JSON.stringify({ on: 'yes', typed: 300 }))
+    expect(loadSlowestWalk()).toEqual({ on: false, typed: null })
+    localStorage.setItem(KEY, JSON.stringify({ on: true, typed: 1201 }))
+    expect(loadSlowestWalk()).toEqual({ on: true, typed: null })
+    localStorage.setItem(KEY, JSON.stringify({ on: true, typed: 630.5 }))
+    expect(loadSlowestWalk().typed).toBeNull()
+  })
+})
+
+describe('heatmap colours (#209)', () => {
+  it('starts in heat mode, also when storage is unreadable or holds something else', () => {
+    expect(loadHeatmapMode()).toBe('heat')
+    localStorage.setItem('run-tracker.heatmap-mode', 'rainbow')
+    expect(loadHeatmapMode()).toBe('heat')
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+    })
+    expect(loadHeatmapMode()).toBe('heat')
+  })
+
+  it('remembers training colours, and heat again', () => {
+    setHeatmapMode('training')
+    expect(heatmapMode.value).toBe('training')
+    expect(loadHeatmapMode()).toBe('training')
+    setHeatmapMode('heat')
+    expect(loadHeatmapMode()).toBe('heat')
   })
 })
 

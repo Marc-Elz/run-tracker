@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mapKey, mapStyleUrl } from '../mapStyle'
+import { mapKey, mapKeySource, mapStyleUrl } from '../mapStyle'
+import { setMapKey } from '../settings'
 
 describe('mapStyle', () => {
   afterEach(() => vi.unstubAllEnvs())
@@ -28,8 +29,37 @@ describe('mapStyle', () => {
 
   it('reads the key from the environment and ignores a blank one', () => {
     vi.stubEnv('VITE_MAPTILER_KEY', '  ')
-    expect(mapKey()).toBeNull()
+    expect(mapKey(null)).toBeNull()
     vi.stubEnv('VITE_MAPTILER_KEY', ' k ')
-    expect(mapKey()).toBe('k')
+    expect(mapKey(null)).toBe('k')
+  })
+
+  describe('key order (#197)', () => {
+    it('uses the Settings key over the build key', () => {
+      vi.stubEnv('VITE_MAPTILER_KEY', 'build')
+      expect(mapKey('typed')).toBe('typed')
+      expect(mapKeySource('typed')).toBe('settings')
+    })
+
+    it('falls back to the build key when Settings has none', () => {
+      vi.stubEnv('VITE_MAPTILER_KEY', 'build')
+      expect(mapKey(null)).toBe('build')
+      expect(mapKeySource(null)).toBe('build')
+    })
+
+    it('has no key when neither is set', () => {
+      vi.stubEnv('VITE_MAPTILER_KEY', '')
+      expect(mapKey(null)).toBeNull()
+      expect(mapKeySource(null)).toBeNull()
+      expect(mapStyleUrl(mapKey(null))).toBeNull()
+    })
+
+    it('reads the saved Settings key by default', () => {
+      vi.stubEnv('VITE_MAPTILER_KEY', 'build')
+      setMapKey('typed')
+      expect(mapStyleUrl()).toContain('key=typed')
+      setMapKey(null)
+      expect(mapStyleUrl()).toContain('key=build')
+    })
   })
 })

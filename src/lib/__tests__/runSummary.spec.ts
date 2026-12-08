@@ -137,6 +137,21 @@ describe('buildRunSummary', () => {
     expect(summary.avgPaceSecPerKm).toBeGreaterThan(0)
   })
 
+  it('recomputes moving time from the points, not the value cached when the run was saved', () => {
+    // A walk at 0.92 m/s: 5.5 m every 6 s for a minute. Saved before #195, when moving time
+    // started at 1 m/s, it cached no moving time at all
+    const walk: StoredPoint[] = Array.from({ length: 11 }, (_, i) => ({
+      segment: 0,
+      timestamp: i * 6000,
+      lat: 52 + (i * 5.5) / 111_195,
+      lon: 4,
+      accuracy: 5,
+    }))
+    const summary = buildRunSummary(run({ elapsedMs: 60_000, movingMs: 0, distanceM: 55 }), walk)
+    expect(summary.movingMs).toBe(60_000)
+    expect(summary.movingPaceSecPerKm).toBeCloseTo(1091, -1)
+  })
+
   it('takes both paces from the stored totals when a run has no points', () => {
     const stored = run({ distanceM: 1000, movingMs: 240_000, elapsedMs: 300_000 })
     const summary = buildRunSummary(stored, [])

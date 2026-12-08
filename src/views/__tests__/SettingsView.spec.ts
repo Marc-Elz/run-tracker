@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
@@ -9,12 +10,17 @@ import { useTrainingStore } from '@/stores/training'
 import type { TrackingStatus } from '@/lib/trackingStatus'
 import {
   autoPause,
+  mapKeySetting,
   setAutoPause,
+  setMapKey,
   setSlowestRunPace,
+  setSlowestWalk,
   setStepCoaching,
   slowestRunPace,
+  slowestWalk,
   stepCoaching,
 } from '@/lib/settings'
+import type { RunStep } from '@/lib/stepProgress'
 import SettingsView from '../SettingsView.vue'
 
 const mocks = vi.hoisted(() => ({
@@ -44,7 +50,32 @@ const shareFile = vi.hoisted(() =>
 )
 
 vi.mock('@/lib/speech', () => ({ speak: mocks.speak }))
-vi.mock('@/lib/shareRun', () => ({ shareFile, reshareFile: async () => false }))
+// The phone's Downloads plugin (#220): off (browser) unless a test turns it on
+const downloads = vi.hoisted(() => ({
+  native: false,
+  available: true,
+  save: vi.fn<(cacheName: string, fileName: string, mime: string) => Promise<string>>(
+    async (_cache, fileName) => fileName,
+  ),
+}))
+vi.mock('@/lib/shareRun', () => ({
+  shareFile,
+  reshareFile: async () => false,
+  cacheFileExists: async () => false,
+  writeCacheFile: async (name: string, content: string | AsyncIterable<string>) => {
+    let text = ''
+    if (typeof content === 'string') text = content
+    else for await (const piece of content) text += piece
+    shared.name = name
+    shared.text = text
+    return `file:///cache/${name}`
+  },
+}))
+vi.mock('@/lib/saveToDownloads', () => ({
+  savesNatively: () => downloads.native,
+  canSaveToDownloads: async () => downloads.available,
+  saveToDownloads: downloads.save,
+}))
 vi.mock('@/lib/trackingStatus', () => ({ getTrackingStatus: mocks.getTrackingStatus }))
 vi.mock('@/lib/gps', () => ({
   openAppSettings: mocks.openAppSettings,
@@ -63,9 +94,9 @@ vi.mock('@/composables/useAppResume', () => ({
 
 const allGood: TrackingStatus = { location: 'granted', notifications: 'granted', battery: 'exempt' }
 
-// The audio cue, auto-pause and backup sections have their own buttons; these tests are about the permission rows
+// The audio cue, auto-pause, map key and backup sections have their own buttons; these tests are about the permission rows
 const permissionButtons = (wrapper: ReturnType<typeof mount>) =>
-  wrapper.findAll('.row:not(.cues):not(.auto-pause):not(.backup) button')
+  wrapper.findAll('.row:not(.cues):not(.auto-pause):not(.map-key):not(.backup) button')
 
 const button = (wrapper: ReturnType<typeof mount>, label: string) =>
   wrapper.findAll('button').find((b) => b.text() === label)
@@ -213,6 +244,191 @@ describe('SettingsView', () => {
     expect(autoPause.value).toBe(true)
   })
 
+  describe('slowest walk (#153)', () => {
+    const DAY = 86_400_000
+    /** A finished run `daysAgo` with one 10-minute walk step at 10:00 /km */
+    async function addWalk(id: string, daysAgo: number) {
+      const startedAt = Date.now() - daysAgo * DAY
+      const walk: RunStep = {
+        position: 0,
+        kind: 'walk',
+        targetKind: 'duration',
+        targetValue: 600,
+        paceMin: null,
+        paceMax: null,
+        repetition: null,
+        repetitions: null,
+        startedElapsedMs: 0,
+        startedDistanceM: 0,
+        endedElapsedMs: 600_000,
+        endedDistanceM: 1000,
+      }
+      await useRunStore().importRun(
+        {
+          id,
+          name: null,
+          status: 'finished',
+          startedAt,
+          finishedAt: startedAt + 600_000,
+          elapsedMs: 600_000,
+          segment: 0,
+          segmentStartedAt: null,
+          movingMs: 600_000,
+          distanceM: 1000,
+          sessionId: 's1',
+          recordingLostAt: null,
+        },
+        [],
+        [walk],
+      )
+    }
+    const field = (wrapper: ReturnType<typeof mount>) =>
+      wrapper.get<HTMLInputElement>('input[aria-label="Slowest walk pace"]')
+
+    beforeEach(() => {
+      setStepCoaching('pace')
+      setSlowestWalk({ on: true, typed: null })
+    })
+
+    afterEach(() => {
+      setStepCoaching('steps')
+      setSlowestWalk({ on: false, typed: null })
+    })
+
+    it('shows only with Steps + pace, and Off hides the pace', async () => {
+      setStepCoaching('steps')
+      const wrapper = await open(null)
+      expect(wrapper.find('[aria-label="Slowest walk pace"]').exists()).toBe(false)
+      setStepCoaching('pace')
+      await flushPromises()
+      const group = wrapper.get('[role="group"][aria-label="Slowest walk"]')
+      expect(group.findAll('button').map((b) => b.text())).toEqual(['Off', 'On'])
+      await group.findAll('button')[0]!.trigger('click')
+      expect(slowestWalk.value.on).toBe(false)
+      expect(wrapper.find('input[aria-label="Slowest walk pace"]').exists()).toBe(false)
+    })
+
+    it('says what is missing when there is no suggestion yet', async () => {
+      const wrapper = await open(null)
+      expect(wrapper.text()).toContain(
+        'No suggestion yet: needs 2 walks with 10 min of walk steps (so far 0 walks, 0 min). Type a pace to start.',
+      )
+    })
+
+    it('shows the suggestion as the placeholder and what it is based on', async () => {
+      await addWalk('a', 1)
+      await addWalk('b', 2)
+      const wrapper = await open(null)
+      expect(field(wrapper).attributes('placeholder')).toBe('11:00')
+      expect(wrapper.text()).toMatch(/Suggested 11:00, from 2 walks since \d{1,2} \w{3}/)
+      expect(button(wrapper, 'Use')).toBeUndefined() // nothing typed: it is already the floor
+    })
+
+    it('saves a typed pace, offers a different suggestion with Use, and clears', async () => {
+      await addWalk('a', 1)
+      await addWalk('b', 2)
+      const wrapper = await open(null)
+      await field(wrapper).setValue('11:30')
+      expect(slowestWalk.value.typed).toBe(690)
+      await button(wrapper, 'Use')!.trigger('click')
+      expect(slowestWalk.value.typed).toBe(660)
+      expect(field(wrapper).element.value).toBe('11:00')
+      expect(button(wrapper, 'Use')).toBeUndefined()
+      await button(wrapper, 'Clear')!.trigger('click')
+      expect(slowestWalk.value.typed).toBeNull()
+      expect(field(wrapper).element.value).toBe('')
+    })
+
+    it('does not save an invalid or out-of-range pace', async () => {
+      setSlowestWalk({ on: true, typed: 630 })
+      const wrapper = await open(null)
+      for (const text of ['abc', '5:30', '21:00']) {
+        await field(wrapper).setValue(text)
+        expect(slowestWalk.value.typed).toBe(630)
+        expect(wrapper.text()).toContain('Enter a pace from 6:00 to 20:00 per km')
+      }
+    })
+  })
+
+  describe('map key (#197)', () => {
+    const status = (wrapper: ReturnType<typeof mount>) =>
+      wrapper.get('[data-testid="map-key-status"]').text()
+
+    beforeEach(() => setMapKey(null))
+    afterEach(() => {
+      setMapKey(null)
+      vi.unstubAllEnvs()
+    })
+
+    it('saves a pasted key without its spaces, then clears it', async () => {
+      vi.stubEnv('VITE_MAPTILER_KEY', '')
+      const wrapper = await open(null)
+      expect(status(wrapper)).toBe('No key: maps show only the route.')
+      expect(button(wrapper, 'Save')!.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, 'Clear')!.attributes('disabled')).toBeDefined()
+
+      await wrapper.get('input[aria-label="Map key"]').setValue('  abc123 ')
+      await button(wrapper, 'Save')!.trigger('click')
+      expect(mapKeySetting.value).toBe('abc123')
+      expect(status(wrapper)).toBe('Using your key.')
+      expect(button(wrapper, 'Save')!.attributes('disabled')).toBeDefined()
+
+      await button(wrapper, 'Clear')!.trigger('click')
+      expect(mapKeySetting.value).toBeNull()
+      expect((wrapper.get('input[aria-label="Map key"]').element as HTMLInputElement).value).toBe(
+        '',
+      )
+      expect(status(wrapper)).toBe('No key: maps show only the route.')
+    })
+
+    it('shows the key only while the field is edited, so a typo can be fixed in place', async () => {
+      setMapKey('abc12')
+      mocks.getTrackingStatus.mockResolvedValue(null)
+      // In the document, so focus and blur really happen
+      const wrapper = mount(SettingsView, { attachTo: document.body })
+      await flushPromises()
+      const field = wrapper.get('input[aria-label="Map key"]')
+      const input = field.element as HTMLInputElement
+      const masked = () => field.classes().includes('input--masked')
+      expect(wrapper.findAll('.map-key button').map((b) => b.text())).toEqual(['Save', 'Clear'])
+
+      // A saved key is in the field, but as dots
+      expect(input.value).toBe('abc12')
+      expect(masked()).toBe(true)
+
+      input.focus()
+      await nextTick()
+      expect(masked()).toBe(false)
+      await field.setValue('abc123')
+      input.blur()
+      await nextTick()
+      expect(masked()).toBe(true)
+      await button(wrapper, 'Save')!.trigger('click')
+      expect(mapKeySetting.value).toBe('abc123')
+
+      // Enter saves and leaves the field, so the key is masked again
+      input.focus()
+      await field.setValue('abc1234')
+      expect(masked()).toBe(false)
+      await field.trigger('keydown', { key: 'Enter' })
+      expect(mapKeySetting.value).toBe('abc1234')
+      expect(masked()).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('says when the key built into the app is in use', async () => {
+      vi.stubEnv('VITE_MAPTILER_KEY', 'build')
+      const wrapper = await open(null)
+      expect(status(wrapper)).toBe('Using the key built into this app.')
+    })
+
+    it('has no map key field in the web demo', async () => {
+      vi.stubEnv('VITE_DEMO', 'true')
+      const wrapper = await open(null)
+      expect(wrapper.find('input[aria-label="Map key"]').exists()).toBe(false)
+    })
+  })
+
   describe('backup', () => {
     const finished = (id: string, name: string | null = null): RunRecord => ({
       id,
@@ -239,9 +455,10 @@ describe('SettingsView', () => {
       await flushPromises()
     }
 
-    it('disables Back up and says why when there are no runs and no programs', async () => {
+    it('disables both backup buttons and says why when there are no runs and no programs', async () => {
       const wrapper = await open(allGood)
-      expect(button(wrapper, 'Back up')!.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, 'Save to Downloads')!.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, 'Share…')!.attributes('disabled')).toBeDefined()
       expect(wrapper.text()).toContain('Nothing to back up yet.')
     })
 
@@ -254,10 +471,21 @@ describe('SettingsView', () => {
       })
       const wrapper = await open(allGood)
       expect(wrapper.text()).not.toContain('Nothing to back up yet.')
-      await button(wrapper, 'Back up')!.trigger('click')
+      await button(wrapper, 'Share…')!.trigger('click')
       await flushPromises()
       expect(JSON.parse(shared.text).programs).toHaveLength(1)
       expect(wrapper.text()).toContain('Backed up 1 program')
+    })
+
+    it('leaves the map key out of the backup (#197)', async () => {
+      setMapKey('secret-ish-key')
+      await useRunStore().importRun(finished('a'), [])
+      const wrapper = await open(allGood)
+      await button(wrapper, 'Share…')!.trigger('click')
+      await flushPromises()
+      expect(shared.text).not.toBe('')
+      expect(shared.text).not.toContain('secret-ish-key')
+      setMapKey(null)
     })
 
     it('shares one backup file with every finished run and its points', async () => {
@@ -265,11 +493,11 @@ describe('SettingsView', () => {
       await run.importRun(finished('a', 'Haren'), [{ segment: 0, timestamp: 5, lat: 1, lon: 2 }])
       await run.importRun(finished('b'), [])
       const wrapper = await open(allGood)
-      await button(wrapper, 'Back up')!.trigger('click')
+      await button(wrapper, 'Share…')!.trigger('click')
       await flushPromises()
       expect(shareFile).toHaveBeenCalledOnce()
       const { name, text, mime } = shared
-      expect(name).toMatch(/^run-tracker-backup-\d{4}-\d{2}-\d{2}\.json$/)
+      expect(name).toMatch(/^run-tracker-backup-\d{4}-\d{2}-\d{2}-\d{4}\.json$/)
       expect(mime).toBe('application/json')
       expect(
         JSON.parse(text)
@@ -296,7 +524,7 @@ describe('SettingsView', () => {
       expect((await run.listFinished()).map((r) => r.id).sort()).toEqual(['a', 'b'])
       expect(await run.loadPoints('b')).toHaveLength(1)
       // The new run now allows a backup
-      expect(button(wrapper, 'Back up')!.attributes('disabled')).toBeUndefined()
+      expect(button(wrapper, 'Share…')!.attributes('disabled')).toBeUndefined()
     })
 
     it('shows the reason and changes nothing for a file that is not a backup', async () => {
@@ -316,21 +544,21 @@ describe('SettingsView', () => {
         return null
       })
       const first = await open(allGood)
-      await button(first, 'Back up')!.trigger('click')
+      await button(first, 'Share…')!.trigger('click')
       await flushPromises()
       expect(first.text()).toContain('Backing up 1 of 1 runs')
       first.unmount() // the user switched tab
 
       const second = await open(allGood)
       expect(second.text()).toContain('Backing up 1 of 1 runs') // still shown
-      expect(button(second, 'Back up')!.attributes('disabled')).toBeDefined()
-      await button(second, 'Back up')!.trigger('click')
+      expect(button(second, 'Share…')!.attributes('disabled')).toBeDefined()
+      await button(second, 'Share…')!.trigger('click')
       expect(shareFile).toHaveBeenCalledOnce() // no second share
 
       finish()
       await flushPromises()
       expect(second.text()).toContain('Backed up 1 run')
-      expect(button(second, 'Back up')!.attributes('disabled')).toBeUndefined()
+      expect(button(second, 'Share…')!.attributes('disabled')).toBeUndefined()
     })
 
     it('blocks backup and restore while a run is running or paused', async () => {
@@ -338,11 +566,63 @@ describe('SettingsView', () => {
       await run.importRun(finished('a'), [])
       run.start(1_000)
       const wrapper = await open(allGood)
-      expect(button(wrapper, 'Back up')!.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, 'Save to Downloads')!.attributes('disabled')).toBeDefined()
+      expect(button(wrapper, 'Share…')!.attributes('disabled')).toBeDefined()
       expect(wrapper.get('input[type="file"]').attributes('disabled')).toBeDefined()
       expect(wrapper.text()).toContain('Finish or stop your run first.')
       await pick(wrapper, buildBackup([{ run: finished('z'), points: [] }], [], 0))
       expect((await run.listFinished()).map((r) => r.id)).toEqual(['a'])
+    })
+
+    describe('Save to Downloads (#220)', () => {
+      afterEach(() => {
+        downloads.native = false
+        downloads.available = true
+      })
+
+      it('saves the backup to Downloads on the phone and says under which name', async () => {
+        downloads.native = true
+        downloads.save.mockResolvedValueOnce('run-tracker-backup-2026-12-07-1430.json')
+        await useRunStore().importRun(finished('a'), [])
+        const wrapper = await open(allGood)
+        await button(wrapper, 'Save to Downloads')!.trigger('click')
+        await flushPromises()
+        expect(shareFile).not.toHaveBeenCalled()
+        expect(downloads.save).toHaveBeenCalledOnce()
+        expect(JSON.parse(shared.text).runs).toHaveLength(1)
+        expect(wrapper.text()).toContain(
+          'Saved 1 run to Download/run-tracker-backup-2026-12-07-1430.json',
+        )
+      })
+
+      it('says the backup failed when the phone could not save it', async () => {
+        downloads.native = true
+        downloads.save.mockRejectedValueOnce(new Error('WRITE_FAILED'))
+        await useRunStore().importRun(finished('a'), [])
+        const wrapper = await open(allGood)
+        await button(wrapper, 'Save to Downloads')!.trigger('click')
+        await flushPromises()
+        expect(wrapper.text()).toContain('Backup failed. Try again.')
+      })
+
+      it('downloads the file the normal way in the browser', async () => {
+        await useRunStore().importRun(finished('a'), [])
+        const wrapper = await open(allGood)
+        await button(wrapper, 'Save to Downloads')!.trigger('click')
+        await flushPromises()
+        expect(shareFile).toHaveBeenCalledOnce()
+        expect(downloads.save).not.toHaveBeenCalled()
+        expect(wrapper.text()).toContain('Backed up 1 run')
+      })
+
+      it('leaves only Share on a phone older than Android 10', async () => {
+        downloads.native = true
+        downloads.available = false
+        await useRunStore().importRun(finished('a'), [])
+        const wrapper = await open(allGood)
+        expect(button(wrapper, 'Save to Downloads')).toBeUndefined()
+        expect(button(wrapper, 'Share…')!.classes()).not.toContain('btn--quiet')
+      })
     })
   })
 })
