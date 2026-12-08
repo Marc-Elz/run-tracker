@@ -28,13 +28,20 @@ export function formatMetres(m: number): string {
   return m < 1000 ? `${Math.round(m)} m` : `${Number((m / 1000).toFixed(2))} km`
 }
 
-/** Epoch ms -> "Mon 26 Oct" in the phone's time zone. */
-export function formatRunDate(ms: number): string {
-  return new Date(ms).toLocaleDateString('en-GB', {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  })
+/**
+ * Epoch ms -> "Mon 26 Oct" in the phone's time zone, with the year when it is not this year
+ * ("Wed 15 Apr 2020"): imported runs (#228) can be years old.
+ */
+export function formatRunDate(ms: number, now = Date.now()): string {
+  const date = new Date(ms)
+  return date
+    .toLocaleDateString('en-GB', {
+      weekday: 'short',
+      day: 'numeric',
+      month: 'short',
+      ...(date.getFullYear() !== new Date(now).getFullYear() ? { year: 'numeric' } : {}),
+    })
+    .replace(',', '') // en-GB puts a comma after the weekday once the year is in
 }
 
 /** Epoch ms -> "2 Nov" in the phone's time zone. */
