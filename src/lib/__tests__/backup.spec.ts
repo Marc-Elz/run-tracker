@@ -130,6 +130,24 @@ describe('buildBackup and parseBackup', () => {
     expect(parsed.rejected).toBe(1)
   })
 
+  it('keeps an imported run marked, and writes nothing for a recorded run (#228)', () => {
+    const imported = { run: run('a', { source: 'gpx' }), points: [], steps: [], pauses: [] }
+    const recorded = { run: run('b'), points: [], steps: [], pauses: [] }
+    const text = buildBackup([imported, recorded], [], 0)
+    expect(parseBackup(text).runs).toEqual([imported, recorded])
+    expect(text.match(/"source"/g)).toHaveLength(1)
+
+    // A missing or unknown source reads as a recorded run
+    const unknown = JSON.stringify({
+      format: 'run-tracker-backup',
+      version: 2,
+      exportedAt: 0,
+      runs: [{ run: { ...run('c'), source: 'strava' }, points: [] }],
+      programs: [],
+    })
+    expect(parseBackup(unknown).runs[0]!.run).not.toHaveProperty('source')
+  })
+
   it('changes the backup key when a run gets or loses its session', () => {
     expect(backupKey(0, [run('a')], [])).not.toBe(backupKey(0, [run('a', { sessionId: 's1' })], []))
   })

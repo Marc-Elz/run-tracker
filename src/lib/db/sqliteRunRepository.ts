@@ -26,6 +26,8 @@ export function toRunRecord(row: Row): RunRecord {
     sessionId:
       row.session_id === null || row.session_id === undefined ? null : String(row.session_id),
     recordingLostAt: optional(row.recording_lost_at) ?? null,
+    // Set only for an imported run, so a recorded run looks as it did before #228
+    ...(row.source === 'gpx' ? { source: 'gpx' as const } : {}),
   }
 }
 
@@ -232,8 +234,8 @@ export function createSqliteRunRepository(db: SqlConnection): RunRepository {
           {
             statement: `INSERT INTO runs (id, name, status, started_at, finished_at, elapsed_ms,
               segment, segment_started_at, moving_ms, distance_m, created_at, updated_at,
-              recording_lost_at, session_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SESSION_LINK})`,
+              recording_lost_at, source, session_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SESSION_LINK})`,
             values: [
               run.id,
               run.name,
@@ -248,6 +250,7 @@ export function createSqliteRunRepository(db: SqlConnection): RunRepository {
               now,
               now,
               run.recordingLostAt,
+              run.source ?? null,
               run.sessionId,
             ],
           },

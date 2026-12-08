@@ -198,6 +198,10 @@ CREATE INDEX runs_session ON runs (session_id);
   `ALTER TABLE training_programs ADD COLUMN color_family INTEGER NOT NULL DEFAULT 0;
 UPDATE training_programs SET color_family = (SELECT COUNT(*) FROM training_programs q WHERE q.created_at < training_programs.created_at OR (q.created_at = training_programs.created_at AND q.id < training_programs.id)) % 4;
 `,
+  // Where a run came from (#228): NULL = recorded in the app, 'gpx' = imported from a GPX file.
+  // A plain added column: existing runs stay NULL, so they read as recorded.
+  `ALTER TABLE runs ADD COLUMN source TEXT;
+`,
 ]
 
 export async function schemaVersion(db: SqlDb): Promise<number> {

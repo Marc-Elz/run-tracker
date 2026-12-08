@@ -1,11 +1,12 @@
 // Browser smoke test of the flows that only need a browser: tab bar, a run with the dev GPS
-// simulator, the run summary with its map, History, GPX download, training programs, backup and restore, Settings. Starts the dev server itself, no setup beyond
+// simulator, the run summary with its map, History, GPX download, training programs, backup and restore, GPX import, Settings. Starts the dev server itself, no setup beyond
 // `npx playwright install chromium`. Not part of the pre-PR checks; run it when a change touches these flows.
 // Usage: npm run test:browser   (SHOTS=<dir> saves screenshots of Settings, the training screens and the finished run)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createServer } from 'vite'
 import { chromium } from 'playwright'
+import { strToU8, zipSync } from 'fflate'
 
 // A git worktree under .claude/worktrees without its own node_modules resolves packages from the parent repo, and Vite then
 // refuses to serve MapLibre's worker file from outside the worktree ("e.endsWith is not a function", #90). Fail early instead.
@@ -16,6 +17,20 @@ if (!existsSync(new URL('../node_modules', import.meta.url))) {
 
 // The Training screen's program row; the Timer link above it is a .row too (#186)
 const PROGRAM_ROW = 'main.page .row:not(.timer-row)'
+// Settings has two file inputs: restore (JSON) and GPX import (#228)
+const RESTORE_INPUT = '.settings input[accept*="json"]'
+const IMPORT_INPUT = '.settings input[multiple]'
+
+/** A GPX track shaped like a Runkeeper export: ten points 5 s apart, from `start` (ISO, UTC) */
+function sampleGpx(start, name) {
+  const t0 = Date.parse(start)
+  const points = Array.from(
+    { length: 10 },
+    (_, i) =>
+      `<trkpt lat="${(53.15 + i * 0.0001).toFixed(6)}" lon="6.38"><time>${new Date(t0 + i * 5000).toISOString()}</time></trkpt>`,
+  ).join('')
+  return `<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>${name}</name><time>${start}</time><trkseg>${points}</trkseg></trk></gpx>`
+}
 const shots = process.env.SHOTS
 if (shots) mkdirSync(shots, { recursive: true })
 
@@ -366,11 +381,11 @@ try {
   // Restore the backup: the run comes back, a second restore adds nothing
   await page.locator('nav a', { hasText: 'Settings' }).click()
   await page.waitForSelector('.settings')
-  await page.locator('.settings input[type="file"]').setInputFiles(backupPath)
+  await page.locator(RESTORE_INPUT).setInputFiles(backupPath)
   // The program was never deleted, so it counts as already on this phone
   await page.getByText('Restored 1 run, 1 already on this phone', { exact: true }).waitFor()
   check('restore brings the run back', true)
-  await page.locator('.settings input[type="file"]').setInputFiles(backupPath)
+  await page.locator(RESTORE_INPUT).setInputFiles(backupPath)
   await page.getByText('Restored 0 runs, 2 already on this phone').waitFor()
   check('restoring the same file again adds nothing', true)
   await page.locator('nav a', { hasText: 'History' }).click()
@@ -450,6 +465,34 @@ try {
   await page.waitForSelector('main.run .session-card')
   check('with every session done the Run screen says so', (await page.locator('.session-card').innerText()).includes('All sessions done'))
   check('and offers a plain Start', await page.getByRole('button', { name: 'Start', exact: true }).isVisible())
+
+  // GPX import (#228): a zip of an export (its CSV ignored) and a loose GPX file; again adds nothing
+  const exportZip = Buffer.from(
+    zipSync({
+      'export/runs/2020-04-15.gpx': strToU8(sampleGpx('2020-04-15T09:56:51Z', 'Old run one')),
+      'export/runs/cardioActivities.csv': strToU8('Activity Id,Date\n'),
+    }),
+  )
+  const importFiles = [
+    { name: 'export.zip', mimeType: 'application/zip', buffer: exportZip },
+    { name: '2020-05-04.gpx', mimeType: 'application/octet-stream', buffer: Buffer.from(sampleGpx('2020-05-04T11:51:54Z', 'Old run two')) },
+  ]
+  await page.locator('nav a', { hasText: 'Settings' }).click()
+  await page.waitForSelector('.settings')
+  await page.locator(IMPORT_INPUT).setInputFiles(importFiles)
+  await page.getByText('Imported 2 runs', { exact: true }).waitFor()
+  check('GPX import takes the zip and the loose file', true)
+  await page.locator(IMPORT_INPUT).setInputFiles(importFiles)
+  await page.getByText('Imported 0 runs, 2 already on this phone', { exact: true }).waitFor()
+  check('importing the same files again adds nothing', true)
+  await page.locator('nav a', { hasText: 'History' }).click()
+  await page.waitForSelector('.history .row')
+  const imported = page.locator('.history .row', { hasText: 'Old run one' })
+  check('History tags an imported run', (await imported.innerText()).includes('Imported'), (await imported.innerText()).replace(/\n+/g, ' '))
+  await imported.click()
+  await page.waitForSelector('main.summary .stats')
+  check('the run summary tags an imported run', (await page.locator('.title__when').innerText()).includes('Imported'))
+  if (shots) await page.screenshot({ path: join(shots, 'imported-run.png') })
 
   check('MapTiler requests succeed', mapTilerFailures.length === 0, [...new Set(mapTilerFailures)].join(' | '))
   check('no console or page errors',errors.length === 0, errors.join(' | '))

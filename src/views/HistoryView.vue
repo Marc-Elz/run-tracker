@@ -14,6 +14,14 @@ import { paceSecPerKm } from '@/lib/runStats'
 import type { RunRecord } from '@/lib/db/runRepository'
 
 const run = useRunStore()
+
+/** The small line under a row's title: the date when the title is a name, and "Imported" (#228) */
+function rowNote(r: RunRecord): string {
+  const parts: string[] = []
+  if (r.name) parts.push(`${formatRunDate(r.startedAt)} · ${formatClock(r.startedAt)}`)
+  if (r.source === 'gpx') parts.push('Imported')
+  return parts.join(' · ')
+}
 const runs = ref<RunRecord[]>([])
 const loading = ref(true)
 const failed = ref(false)
@@ -80,9 +88,7 @@ onMounted(load)
               <span class="row__when" :class="{ 'row__when--named': r.name }">{{
                 runTitle(r)
               }}</span>
-              <span v-if="r.name" class="row__date">
-                {{ formatRunDate(r.startedAt) }} · {{ formatClock(r.startedAt) }}
-              </span>
+              <span v-if="rowNote(r)" class="row__date">{{ rowNote(r) }}</span>
             </span>
             <span class="row__distance">{{ formatDistanceKm(r.distanceM) }} km</span>
             <span class="row__time">{{ formatDuration(r.elapsedMs) }}</span>

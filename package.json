@@ -35,6 +35,7 @@
     "@capacitor/filesystem": "^8.1.5",
     "@capacitor/haptics": "^8.0.2",
     "@capacitor/share": "^8.0.3",
+    "fflate": "^0.8.4",
     "maplibre-gl": "^6.16.0",
     "pinia": "^4.0.3",
     "sortablejs": "^1.15.7",
