@@ -6,19 +6,19 @@ Run-tracking Android app built with Vue 3 + Capacitor. See [context.md](context.
 
 **[Try the live demo](https://marc-elz.github.io/run-tracker/)**: the app in a browser, with sample runs, a sample training program and simulated GPS. A reload starts over. See [How the demo differs](#how-the-demo-differs) for what only the phone can do.
 
-**[Install on an Android phone](#install-on-an-android-phone)** from the [latest release](https://github.com/Marc-Elz/run-tracker/releases/latest) (an early alpha, v0.x).
+**[Install on an Android phone](#install-on-an-android-phone)** from [Releases](https://github.com/Marc-Elz/run-tracker/releases) (an early alpha, v0.x).
 
 ## Install on an Android phone
 
 Releases are APK files on [GitHub Releases](https://github.com/Marc-Elz/run-tracker/releases), not in the Play Store. Version 0.x is an early alpha. Needs Android 7 or newer.
 
-1. On the phone, open the [latest release](https://github.com/Marc-Elz/run-tracker/releases/latest) and download `run-tracker-<version>.apk`.
+1. On the phone, open [Releases](https://github.com/Marc-Elz/run-tracker/releases), and under the newest version (at the top) download `run-tracker-<version>.apk`.
 2. Open the download. Android asks to allow installing apps from your browser (or from My Files): allow it for that app, go back and tap **Install**. If Play Protect warns about an unknown app, choose to install anyway.
 3. Open Run Tracker and allow location and notifications when it asks.
 4. **Battery:** Settings → Apps → Run Tracker → Battery → **Unrestricted**. Otherwise the phone can stop the app during a run.
 5. **Map:** the release has no map key. Get a free key at [MapTiler](https://cloud.maptiler.com/account/keys/) (or use one you were given) and paste it in the app under Settings → Map key. Without a key, runs show on a plain background.
 
-**Your data stays on the phone.** Nothing is uploaded. Make a backup now and then with Settings → Backup → **Save to Downloads** (Android 10 and newer; **Share…** on older phones). Uninstalling the app deletes its runs, so back up first.
+**Your runs and training programs stay on your phone.** No account, nothing is uploaded. Only the map images come from MapTiler, which sees which areas you view. Make a backup now and then with Settings → Backup → **Save to Downloads** (Android 10 and newer; **Share…** on older phones). Uninstalling the app deletes its runs, so back up first.
 
 **Updates:** install the newer APK over the old one; your runs stay. That works only for releases from this page. If you built the app yourself (`npm run android:run`), it is signed with a different key: back up, uninstall it, install the release, then restore the backup in Settings.
 
