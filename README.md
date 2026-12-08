@@ -6,13 +6,13 @@ Run-tracking Android app built with Vue 3 + Capacitor. See [context.md](context.
 
 **[Try the live demo](https://marc-elz.github.io/run-tracker/)**: the app in a browser, with sample runs, a sample training program and simulated GPS. A reload starts over. See [How the demo differs](#how-the-demo-differs) for what only the phone can do.
 
-**[Install on an Android phone](#install-on-an-android-phone)** from the [latest release](https://github.com/Marc-Elz/run-tracker/releases/latest) (an early alpha, v0.x).
+**[Install on an Android phone](#install-on-an-android-phone)** from [Releases](https://github.com/Marc-Elz/run-tracker/releases) (an early alpha, v0.x).
 
 ## Install on an Android phone
 
 Releases are APK files on [GitHub Releases](https://github.com/Marc-Elz/run-tracker/releases), not in the Play Store. Version 0.x is an early alpha. Needs Android 7 or newer.
 
-1. On the phone, open the [latest release](https://github.com/Marc-Elz/run-tracker/releases/latest) and download `run-tracker-<version>.apk`.
+1. On the phone, open [Releases](https://github.com/Marc-Elz/run-tracker/releases), and under the newest version (at the top) download `run-tracker-<version>.apk`.
 2. Open the download. Android asks to allow installing apps from your browser (or from My Files): allow it for that app, go back and tap **Install**. If Play Protect warns about an unknown app, choose to install anyway.
 3. Open Run Tracker and allow location and notifications when it asks.
 4. **Battery:** Settings → Apps → Run Tracker → Battery → **Unrestricted**. Otherwise the phone can stop the app during a run.
