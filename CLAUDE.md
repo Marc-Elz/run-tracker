@@ -13,6 +13,7 @@ Background, decisions and open questions: `context.md` (read it when a task need
 - `npm run android:run` build, sync and launch on a connected phone (`android:sync`, `android:open` also exist)
 - `npm run android:run:dev` same, but installs the dev copy ("Run Tracker DEV", `com.runtracker.app.dev`) next to the normal app, with its own empty database (#184). Use it for PR builds so the copy being tested stays on the phone. In Android Studio pick the `liveDebug`, `devDebug` or `featDebug` build variant.
 - `npm run android:run:feat` same, for a third copy ("Run Tracker FEAT", `com.runtracker.app.feat`, violet icon) with its own database (#212). Use it instead of DEV for a branch that changes the database schema, or isn't ready for the DEV mix: once a newer schema has run, an older build can't open that database, so testing a migration in DEV would mean wiping DEV's data. Don't record in two copies at once.
+- `npm run android:release` builds the signed release APK (`release/run-tracker-<version>.apk`, no map key) on a PC with the release key; steps in README "Build a release" (#180). Publishing a GitHub Release is public: ask me first.
 - `npm run doctor` checks this PC (Node, git, gh, Android SDK/Java/adb, phone, Docker)
 - New or unfamiliar PC: use the `startup-runtracker` skill
 
@@ -34,6 +35,7 @@ Background, decisions and open questions: `context.md` (read it when a task need
 - Native behaviour (background GPS, keep-awake, battery optimisation) can only be verified on the real phone. Say plainly in the PR when something was not tried on a device.
 - Map tiles need a MapTiler key: copy `.env.example` to `.env.local` (gitignored) on each PC and add a free key. Without it the run map shows the route on a plain background. The key is bundled into the app, so it is not a secret; the provider lives only in `src/lib/mapStyle.ts`.
 - All PCs that install to the phone must use the same debug keystore (`~/.android/debug.keystore`, kept out of the repo, copied by hand; `npm run doctor` shows its SHA256). A different key forces an uninstall, which deletes the saved runs. Never accept an uninstall without exporting first (#76).
+- Release key: `~/.android/run-tracker-release.jks` plus the gitignored `android/keystore.properties`, copied by hand to PCs that build releases, backup in my password manager. Every release must use it, or installed releases can't update. The version lives only in `package.json`; `versionCode` is derived from it.
 - Every git worktree needs its own `npm install` (and its own `.env.local`). Without a `node_modules` of its own it resolves packages from the parent repo, and the Vite dev server then refuses to serve MapLibre's worker file, so the map throws `e.endsWith is not a function` (#90).
 - Don't commit secrets. The Strava client secret handling is an open decision (#12).
 - App id is `com.runtracker.app`; keep personal names out of the repo.
