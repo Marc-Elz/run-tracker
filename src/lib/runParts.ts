@@ -193,13 +193,12 @@ export function buildRunParts(
   const full: RunPart = { kind: 'full', segments, elapsedMs: run.elapsedMs }
   const ranges = partRanges(steps)
   const anchors = anchorsOf(run.startedAt, segments)
-  const firstSeg = segments.findIndex((s) => s.length > 0)
-  const lastSeg = lastIndex(segments, (s) => s.length > 0)
-  if (!ranges.session || anchors.length === 0 || firstSeg === -1) {
-    return { parts: [full], stretches: [] }
-  }
-  const runStart: Loc = { seg: firstSeg, index: 0 }
-  const runEnd: Loc = { seg: lastSeg, index: segments[lastSeg]!.length - 1 }
+  if (!ranges.session || anchors.length === 0) return { parts: [full], stretches: [] }
+  // The run's ends are its first and last used fixes: fixes the filter skips before or after
+  // them (a poor first fix, jitter while standing at Stop) add nothing, and comparing against
+  // them would offer a session that is the full record under another name
+  const runStart: Loc = anchors[0]!
+  const runEnd: Loc = anchors[anchors.length - 1]!
 
   const resolve = (range: PartRange) => ({
     from: locate(anchors, range.from)!,

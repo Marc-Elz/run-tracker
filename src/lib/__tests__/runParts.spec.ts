@@ -146,6 +146,22 @@ describe('buildRunParts', () => {
     expect(partStats(result.parts[1]!).elapsedMs).toBe(run.elapsedMs - 20_000)
   })
 
+  it('drops the session when it only misses skipped fixes at the ends (found on device)', () => {
+    // A poor first fix, then the run; Stop during the cool-down while standing, so the last
+    // fixes are jitter the filter skips, and Stop closes the cool-down at the run's totals
+    const standing = (i: number): TrackPoint => ({ ...fix(59), timestamp: i * 2000 })
+    const segments = [
+      [{ ...fix(-1), accuracy: 60 }, ...fixes(0, 59), standing(60), standing(61), standing(62)],
+    ]
+    const p = (i: number) => at(segments, 0, i + 1, i * 2000)
+    const result = buildRunParts({ startedAt: -2000, elapsedMs: 126_000 }, segments, [
+      step(0, 'warmup', { elapsedMs: 0, distanceM: 0 }, p(10)),
+      step(1, 'run', p(10), p(40)),
+      step(2, 'cooldown', p(40), { elapsedMs: 126_000, distanceM: p(59).distanceM }),
+    ])
+    expect(kinds(result)).toEqual(['full', 'main'])
+  })
+
   it('offers only the full record when the session stopped during the warm-up', () => {
     const segments = [fixes(0, 59)]
     const result = buildRunParts(run, segments, [step(0, 'warmup', at(segments, 0, 0, 0), null)])
