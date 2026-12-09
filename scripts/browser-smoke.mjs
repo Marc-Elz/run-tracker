@@ -85,7 +85,11 @@ try {
     'Settings has no permission buttons in the browser',
     (await page.locator('.settings .row:not(.cues):not(.auto-pause):not(.run-period):not(.map-key):not(.backup) button').count()) === 0,
   )
-  check('Back up is disabled before the first run or program', await page.getByRole('button', { name: 'Back up', exact: true }).isDisabled())
+  check(
+    'Save to Downloads and Share… are disabled before the first run or program',
+    (await page.getByRole('button', { name: 'Save to Downloads', exact: true }).isDisabled()) &&
+      (await page.getByRole('button', { name: 'Share…', exact: true }).isDisabled()),
+  )
   check('no horizontal scroll at 360 px', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
   if (shots) await page.screenshot({ path: join(shots, 'settings.png') })
 
@@ -345,10 +349,10 @@ try {
   await page.waitForSelector('.settings')
   const [backupDownload] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Back up', exact: true }).click(),
+    page.getByRole('button', { name: 'Save to Downloads', exact: true }).click(),
   ])
   const backupName = backupDownload.suggestedFilename()
-  check('backup file is run-tracker-backup-YYYY-MM-DD.json', /^run-tracker-backup-\d{4}-\d{2}-\d{2}\.json$/.test(backupName), backupName)
+  check('backup file is run-tracker-backup-YYYY-MM-DD-HHMM.json', /^run-tracker-backup-\d{4}-\d{2}-\d{2}-\d{4}\.json$/.test(backupName), backupName)
   const backupPath = await backupDownload.path()
   const backup = JSON.parse(readFileSync(backupPath, 'utf8'))
   check(
@@ -487,6 +491,10 @@ try {
   check('importing the same files again adds nothing', true)
   await page.locator('nav a', { hasText: 'History' }).click()
   await page.waitForSelector('.history .row')
+  // The 2020 runs fall outside the default period (#229): show all time to reach them
+  const allTime = page.getByRole('region', { name: 'Period' }).getByRole('button', { name: 'All', exact: true })
+  check('History offers All once imported runs reach back past the default period', await allTime.isVisible())
+  await allTime.click()
   const imported = page.locator('.history .row', { hasText: 'Old run one' })
   check('History tags an imported run', (await imported.innerText()).includes('Imported'), (await imported.innerText()).replace(/\n+/g, ' '))
   await imported.click()
