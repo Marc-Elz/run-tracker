@@ -79,6 +79,13 @@ describe('buildGpx', () => {
     expect(meters).toBeCloseTo(summarizeTrack([segment]).distanceM, 0)
   })
 
+  it('says which part of a session run the track is (#152)', () => {
+    const track = [[at(START, 0, { accuracy: 5 }), at(START + 30_000, 0.001, { accuracy: 5 })]]
+    expect(buildGpx(START, track)).toBe(buildGpx(START, track, 'full'))
+    expect(buildGpx(START, track, 'full')).not.toContain('(')
+    expect(buildGpx(START, track, 'main')).toMatch(/<name>Run [\d-]+ [\d:]+ \(Main work\)<\/name>/)
+  })
+
   it('is still valid XML for a run without points', () => {
     expect(parse(buildGpx(START, []))).toEqual([])
     expect(parse(buildGpx(START, [[at(START, 0, { accuracy: 90 })]]))).toEqual([])
@@ -89,5 +96,12 @@ describe('gpxFileName', () => {
   it('uses the local start time', () => {
     const local = new Date(2026, 9, 26, 7, 5).getTime()
     expect(gpxFileName(local)).toBe('run-2026-10-26-0705.gpx')
+  })
+
+  it('names a part of a session run (#152); the full record keeps the plain name', () => {
+    const local = new Date(2026, 9, 26, 7, 5).getTime()
+    expect(gpxFileName(local, 'full')).toBe('run-2026-10-26-0705.gpx')
+    expect(gpxFileName(local, 'session')).toBe('run-2026-10-26-0705-session.gpx')
+    expect(gpxFileName(local, 'main')).toBe('run-2026-10-26-0705-main.gpx')
   })
 })
