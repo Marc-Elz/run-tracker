@@ -1,4 +1,11 @@
 {
+  "permissions": {
+    "deny": [
+      "Bash(npm run android:release*)",
+      "Bash(node scripts/build-release.mjs*)",
+      "Bash(gh release create*)"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {
