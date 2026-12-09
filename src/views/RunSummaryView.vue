@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import RouteMap from '@/components/RouteMap.vue'
+import RunPartPicker from '@/components/RunPartPicker.vue'
 import RunSessionLink from '@/components/RunSessionLink.vue'
 import { useRunStore } from '@/stores/run'
 import {
@@ -19,13 +20,18 @@ import { useBackInterceptor } from '@/composables/useBackButton'
 import { useLeaveScreen } from '@/composables/useLeaveScreen'
 import { buildGpx, gpxFileName } from '@/lib/gpx'
 import { shareGpx } from '@/lib/shareRun'
+import { buildRunSummary, buildSplits, toSegments, type RunSummary } from '@/lib/runSummary'
 import {
-  buildRunSummary,
-  buildSplits,
-  toSegments,
-  type RunSummary,
-  type Split,
-} from '@/lib/runSummary'
+  buildRunParts,
+  partHasRoute,
+  partStats,
+  STRETCH_COLORS,
+  STRETCH_LABELS,
+  RUN_PART_LABELS,
+  type PartStats,
+  type RunPartKind,
+  type RunParts,
+} from '@/lib/runParts'
 import type { RunRecord, StoredPoint } from '@/lib/db/runRepository'
 import { pauseList, type PauseRow } from '@/lib/runPauses'
 import { recordingGap } from '@/lib/lostRecording'
@@ -39,7 +45,22 @@ const load = ref<Load>({ state: 'loading' })
 const record = ref<RunRecord | null>(null)
 const points = ref<StoredPoint[]>([])
 const summary = ref<RunSummary | null>(null)
-const splits = ref<Split[]>([])
+// The parts of a session run (#152) and the one picked; a free run has only the full record
+const runParts = ref<RunParts>({ parts: [], stretches: [] })
+const picked = ref<RunPartKind>('full')
+const part = computed(
+  () => runParts.value.parts.find((p) => p.kind === picked.value) ?? runParts.value.parts[0],
+)
+// Full record: the summary's numbers as before; a part: its own (time from its step bounds)
+const stats = computed<PartStats | null>(() =>
+  !part.value || part.value.kind === 'full' ? summary.value : partStats(part.value),
+)
+const splits = computed(() => (part.value ? buildSplits(part.value.segments) : []))
+const canExport = computed(
+  () => !part.value || part.value.kind === 'full' || partHasRoute(part.value),
+)
+// The legend lists only the colours on the map
+const legend = computed(() => [...new Set(runParts.value.stretches.map((s) => s.kind))])
 // Auto-pauses (#154): the list, their total, and the one shown on the map
 const pauses = ref<{ rows: PauseRow[]; totalMs: number }>({ rows: [], totalMs: 0 })
 const selectedPause = ref<number | null>(null)
@@ -91,12 +112,18 @@ async function loadRun() {
       console.warn('[db] could not load pauses', err)
       return []
     })
+    // Steps too (#152): without them the run shows as a free run, with only the full record
+    const steps = await run.loadRunSteps(id.value).catch((err: unknown) => {
+      console.warn('[db] could not load run steps', err)
+      return []
+    })
     pauses.value = pauseList(storedPauses)
     selectedPause.value = null
     record.value = found
     points.value = stored
     summary.value = buildRunSummary(found, stored)
-    splits.value = buildSplits(toSegments(stored, found.segment))
+    runParts.value = buildRunParts(found, toSegments(stored, found.segment), steps)
+    picked.value = 'full'
     load.value = { state: 'ready' }
   } catch (err) {
     console.warn('[db] could not load run', err)
@@ -142,12 +169,13 @@ useBackInterceptor(confirming, () => {
 })
 
 async function onExport() {
-  if (exporting.value || !record.value) return
+  if (exporting.value || !record.value || !part.value) return
   exporting.value = true
   exportFailed.value = false
   try {
-    const { startedAt, segment } = record.value
-    await shareGpx(gpxFileName(startedAt), buildGpx(startedAt, toSegments(points.value, segment)))
+    const { startedAt } = record.value
+    const { kind, segments } = part.value
+    await shareGpx(gpxFileName(startedAt, kind), buildGpx(startedAt, segments, kind))
   } catch (err) {
     console.warn('GPX export failed', err)
     exportFailed.value = true
@@ -241,35 +269,53 @@ onMounted(loadRun)
         </template>
       </p>
 
+      <RunPartPicker
+        v-if="runParts.parts.length > 1"
+        :parts="runParts.parts.map((p) => p.kind)"
+        :picked="picked"
+        @pick="picked = $event"
+      />
+
       <div ref="mapBox">
         <RouteMap
           :route="summary"
           :pauses="pauses.rows"
           :selected="selectedPause"
           :lost-spot="gap?.spot ?? null"
+          :stretches="runParts.stretches"
+          :part="picked"
           @select-pause="selectPause"
         />
       </div>
+      <ul v-if="legend.length > 0" class="legend" aria-label="Map colours">
+        <li v-for="kind in legend" :key="kind" class="legend__item">
+          <span
+            class="legend__dot"
+            :style="{ background: STRETCH_COLORS[kind] }"
+            aria-hidden="true"
+          />{{ STRETCH_LABELS[kind] }}
+        </li>
+      </ul>
 
-      <section class="stats">
+      <section v-if="stats" class="stats">
         <div class="stat">
-          <span class="stat__value">{{ formatDistanceKm(summary.distanceM) }}</span>
+          <span class="stat__value">{{ formatDistanceKm(stats.distanceM) }}</span>
           <span class="stat__label">Distance (km)</span>
         </div>
         <div class="stat">
-          <span class="stat__value">{{ formatDuration(summary.elapsedMs) }}</span>
+          <span class="stat__value">{{ formatDuration(stats.elapsedMs) }}</span>
           <span class="stat__label">Time</span>
         </div>
         <div class="stat">
-          <span class="stat__value">{{ formatDuration(summary.movingMs) }}</span>
+          <span class="stat__value">{{ formatDuration(stats.movingMs) }}</span>
           <span class="stat__label">Moving time</span>
         </div>
         <div class="stat">
-          <span class="stat__value">{{ formatPace(summary.avgPaceSecPerKm) }}</span>
+          <span class="stat__value">{{ formatPace(stats.avgPaceSecPerKm) }}</span>
           <span class="stat__label">Avg pace (min/km)</span>
         </div>
         <div class="stat">
-          <span class="stat__value">{{ formatPace(summary.movingPaceSecPerKm) }}</span>
+          <span class="stat__value">{{ formatPace(stats.movingPaceSecPerKm) }}</span>
           <span class="stat__label">Moving pace (min/km)</span>
         </div>
       </section>
@@ -318,8 +364,11 @@ onMounted(loadRun)
       <p v-if="exportFailed" class="notice" role="alert">Could not export the run.</p>
 
       <section class="actions">
-        <button class="btn btn--secondary" :disabled="exporting" @click="onExport()">
+        <button class="btn btn--secondary" :disabled="exporting || !canExport" @click="onExport()">
           Export GPX
+          <span v-if="part && part.kind !== 'full'" class="btn__sub">{{
+            RUN_PART_LABELS[part.kind]
+          }}</span>
         </button>
         <button class="btn btn--danger" @click="confirming = true">Delete</button>
       </section>
@@ -416,6 +465,32 @@ onMounted(loadRun)
 
 .splits {
   padding: 0 1.5rem 1.5rem;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0;
+  padding: 0.5rem 1.5rem 0;
+  list-style: none;
+  font-size: 0.85rem;
+  color: #9aa5b1;
+}
+
+.legend__dot {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.35rem;
+  border-radius: 50%;
+}
+
+.btn__sub {
+  display: block;
+  font-size: 0.85rem;
+  font-weight: 400;
+  color: #c9d1d9;
 }
 
 .splits__heading {
