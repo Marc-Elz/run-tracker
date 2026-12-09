@@ -6,7 +6,7 @@ import type { RunRecord } from '@/lib/db/runRepository'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
 import { unavailableTrainingRepository } from '@/lib/db/trainingRepository'
-import { setHeatmapMode } from '@/lib/settings'
+import { setHeatmapMode, setRunPeriodDefault } from '@/lib/settings'
 import { NO_PROGRAM_COLOR, sessionColor } from '@/lib/trainingColors'
 import HeatmapView from '../HeatmapView.vue'
 
@@ -66,6 +66,8 @@ describe('HeatmapView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
+    // The fixtures are from 1970: show all of them (the period has its own tests below)
+    setRunPeriodDefault('all')
   })
 
   it('draws every run that has a route and shows how many', async () => {
@@ -189,6 +191,7 @@ describe('HeatmapView training colours (#209)', () => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
     setHeatmapMode('heat')
+    setRunPeriodDefault('all')
   })
 
   /** Runs: a = W1 S1 easy and b = W2 S1 long of "Half", c without a program (oldest last) */

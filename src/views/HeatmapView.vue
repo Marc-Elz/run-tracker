@@ -2,6 +2,9 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import RoutesMap from '@/components/RoutesMap.vue'
+import PeriodStrip from '@/components/PeriodStrip.vue'
+import { usePeriodStore } from '@/stores/period'
+import { inPeriod, monthRange, periodLabel } from '@/lib/runPeriod'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
 import { useBackInterceptor } from '@/composables/useBackButton'
@@ -36,6 +39,7 @@ import type { RouteOverview } from '@/lib/routeOverview'
 
 const run = useRunStore()
 const training = useTrainingStore()
+const periods = usePeriodStore()
 const router = useRouter()
 
 type Load = { state: 'loading' } | { state: 'error' } | { state: 'ready' }
@@ -60,17 +64,36 @@ const legendOpen = ref(true)
 const mode = computed(() => (colors.value ? heatmapMode.value : 'heat'))
 const colorOf = (id: string): RunColor => colors.value?.get(id) ?? NO_PROGRAM
 
-const allIds = computed(() => overviews.value.map((o) => o.runId))
+// The period (#229), shared with History: from the oldest route's month to now
+const loadedAt = ref(Date.now())
+const startOf = (id: string) => runs.value.get(id)?.startedAt ?? 0
+const range = computed(() =>
+  monthRange(
+    overviews.value.map((o) => startOf(o.runId)),
+    loadedAt.value,
+  ),
+)
+const period = computed(() => (range.value ? periods.periodFor(range.value) : null))
+const periodIds = computed(() =>
+  overviews.value
+    .map((o) => o.runId)
+    .filter((id) => period.value !== null && inPeriod(startOf(id), period.value)),
+)
+const showAllTime = () => range.value && periods.showAll(range.value)
+
 const shownIds = computed(
-  () => new Set(colors.value ? filterRuns(allIds.value, colors.value, filter.value) : allIds.value),
+  () =>
+    new Set(
+      colors.value ? filterRuns(periodIds.value, colors.value, filter.value) : periodIds.value,
+    ),
 )
 const shown = computed(() => overviews.value.filter((o) => shownIds.value.has(o.runId)))
 const lineColors = computed(
   () => new Map(shown.value.map((o) => [o.runId, colorOf(o.runId).color])),
 )
-// The filter offers what is on the whole map; the legend names what is shown now
+// The filter offers what is in the period; the legend names what is shown now
 const options = computed(() =>
-  colors.value ? filterOptions(allIds.value, colors.value, programs.value) : null,
+  colors.value ? filterOptions(periodIds.value, colors.value, programs.value) : null,
 )
 const legend = computed(() =>
   colors.value ? filterOptions([...shownIds.value], colors.value, programs.value) : null,
@@ -113,6 +136,11 @@ const toggleType = (type: SessionType) =>
 const allPrograms = () => (filter.value = { ...filter.value, programs: [] })
 const allTypes = () => (filter.value = { ...filter.value, types: [] })
 const clearFilter = () => (filter.value = NO_FILTER)
+// "Show all runs" in the no-match box: no program filter and the whole time range
+function showEverything() {
+  clearFilter()
+  showAllTime()
+}
 const gradient = (family: ColorFamily) => `linear-gradient(90deg, ${familyRamp(family).join(', ')})`
 function programName(id: string | null) {
   return programs.value.find((p) => p.id === id)?.name ?? 'Program'
@@ -145,10 +173,10 @@ async function loadRoutes() {
   picked.value = []
   filter.value = NO_FILTER
   chipsOpen.value = true
+  loadedAt.value = Date.now()
   try {
     const result = await run.loadOverviews((done, total) => (progress.value = { done, total }))
     runs.value = new Map(result.runs.map((r) => [r.id, r]))
-    const startOf = (id: string) => runs.value.get(id)?.startedAt ?? 0
     overviews.value = result.overviews
       .filter((o) => o.lines.length > 0)
       .sort((a, b) => startOf(a.runId) - startOf(b.runId))
@@ -249,9 +277,13 @@ onMounted(loadRoutes)
             </ul>
           </section>
         </RoutesMap>
-        <section v-if="shown.length === 0" class="nomatch" role="status">
+        <section v-if="periodIds.length === 0 && period" class="nomatch" role="status">
+          <p>No runs in {{ periodLabel(period) }}</p>
+          <button class="btn" @click="showAllTime()">Show all time</button>
+        </section>
+        <section v-else-if="shown.length === 0" class="nomatch" role="status">
           <p>No runs match these filters</p>
-          <button class="btn" @click="clearFilter()">Show all runs</button>
+          <button class="btn" @click="showEverything()">Show all runs</button>
         </section>
 
         <section v-if="selected" class="card" aria-label="Selected run">
@@ -324,6 +356,17 @@ onMounted(loadRoutes)
       </button>
     </section>
 
+    <PeriodStrip
+      v-if="load.state === 'ready' && range && period && range.from !== range.to"
+      :range="range"
+      :period="period"
+      :is-default="periods.isDefault(range)"
+      :is-all="periods.isAll(range)"
+      @change="periods.choose($event)"
+      @default="periods.resetToDefault()"
+      @all="showAllTime()"
+    />
+
     <footer v-if="load.state === 'ready' && overviews.length > 0" class="tools">
       <template v-if="colors">
         <button
@@ -367,7 +410,7 @@ onMounted(loadRoutes)
               @click="allPrograms()"
             >
               <span class="option__name">All programs</span>
-              <span class="option__count">{{ overviews.length }}</span>
+              <span class="option__count">{{ periodIds.length }}</span>
             </button>
           </li>
           <li v-for="p in options.programs" :key="p.id">
@@ -393,7 +436,7 @@ onMounted(loadRoutes)
             <li>
               <button class="option" :aria-pressed="filter.types.length === 0" @click="allTypes()">
                 <span class="option__name">All types</span>
-                <span class="option__count">{{ overviews.length }}</span>
+                <span class="option__count">{{ periodIds.length }}</span>
               </button>
             </li>
             <li v-for="t in options.types" :key="t.type">

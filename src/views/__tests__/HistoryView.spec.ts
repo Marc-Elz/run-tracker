@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
 import type { RunRecord } from '@/lib/db/runRepository'
 import { useRunStore } from '@/stores/run'
+import { setRunPeriodDefault } from '@/lib/settings'
 import { buildRunSummary } from '@/lib/runSummary'
 import { formatPace } from '@/lib/format'
 import HistoryView from '../HistoryView.vue'
@@ -41,7 +42,11 @@ const mountView = async () => {
 }
 
 describe('HistoryView', () => {
-  beforeEach(() => setActivePinia(createPinia()))
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    // The fixtures are from 1970: show all of them (the period has its own tests below)
+    setRunPeriodDefault('all')
+  })
 
   it('lists finished runs, newest first, each linking to its summary', async () => {
     const repo = createMemoryRunRepository()

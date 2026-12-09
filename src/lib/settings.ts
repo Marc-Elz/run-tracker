@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { isPeriodDefault, type PeriodDefault } from '@/lib/runPeriod'
 import {
   CUE_DISTANCE_OPTIONS,
   CUE_TIME_OPTIONS,
@@ -278,6 +279,29 @@ export function setHeatmapMode(mode: HeatmapMode) {
   heatmapMode.value = mode
   try {
     localStorage.setItem(HEATMAP_MODE_KEY, mode)
+  } catch (err) {
+    console.warn('Could not save settings', err)
+  }
+}
+
+const RUN_PERIOD_KEY = 'run-tracker.run-period'
+
+/** The period the heatmap and History open on (#229): the last year unless changed */
+export function loadRunPeriodDefault(): PeriodDefault {
+  try {
+    const stored = localStorage.getItem(RUN_PERIOD_KEY)
+    return isPeriodDefault(stored) ? stored : '1y'
+  } catch {
+    return '1y'
+  }
+}
+
+export const runPeriodDefault = ref<PeriodDefault>(loadRunPeriodDefault())
+
+export function setRunPeriodDefault(next: PeriodDefault) {
+  runPeriodDefault.value = next
+  try {
+    localStorage.setItem(RUN_PERIOD_KEY, next)
   } catch (err) {
     console.warn('Could not save settings', err)
   }
