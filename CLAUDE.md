@@ -9,6 +9,7 @@ Background, decisions and open questions: `context.md` (read it when a task need
 ## Rules
 - Every issue gets its own branch and PR. Leave PRs open for me to merge; never push to `main` directly.
 - Issues, branches, PRs, labels, checkboxes, findings and recording decisions follow the `issue-pr-workflow` skill: load it before starting an issue, opening or updating a PR, acting on a device result or a merge, or recording a decision.
+- Releases are my decision: never run `npm run android:release` or `gh release create`. I build and publish releases myself.
 - If a choice is mine to make (it changes scope, cost, security or what I'd have to explain), stop and ask me with a recommendation; don't decide it silently.
 - Project facts for `plan-feature`, `wireframe`, `fix-bug` and `plan-reviewer` are in `.claude/skill-settings.md`.
 
@@ -18,7 +19,7 @@ Background, decisions and open questions: `context.md` (read it when a task need
 - `npm run android:run` build, sync and launch on a connected phone (`android:sync`, `android:open` also exist)
 - `npm run android:run:dev` same, but installs the dev copy ("Run Tracker DEV", `com.runtracker.app.dev`) next to the normal app, with its own empty database (#184). Use it for PR builds so the copy being tested stays on the phone. In Android Studio pick the `liveDebug`, `devDebug` or `featDebug` build variant.
 - `npm run android:run:feat` same, for a third copy ("Run Tracker FEAT", `com.runtracker.app.feat`, violet icon) with its own database (#212). Use it instead of DEV for a branch that changes the database schema, or isn't ready for the DEV mix: once a newer schema has run, an older build can't open that database, so testing a migration in DEV would mean wiping DEV's data. Don't record in two copies at once.
-- `npm run android:release` builds the signed release APK (`release/run-tracker-<version>.apk`, no map key) on a PC with the release key; steps in README "Build a release" (#180). Publishing a GitHub Release is public: ask me first.
+- `npm run android:release` builds the signed release APK (`release/run-tracker-<version>.apk`, no map key) on a PC with the release key; steps in README "Build a release" (#180). Only I run it (see Rules).
 - `npm run doctor` checks this PC (Node, git, gh, Android SDK/Java/adb, phone, Docker)
 - New or unfamiliar PC: use the `startup-runtracker` skill
 
