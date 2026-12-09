@@ -38,8 +38,9 @@ __screenshots__/
 # Vite
 *.timestamp-*-*.mjs
 
-# Claude Code worktrees (background sessions)
+# Claude Code worktrees (background sessions) and per-PC settings
 .claude/worktrees/
+.claude/settings.local.json
 
 # Large files made by scripts/make-test-backup.mjs for device tests
 big.json
