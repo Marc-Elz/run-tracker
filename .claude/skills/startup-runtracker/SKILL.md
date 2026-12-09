@@ -5,7 +5,7 @@ description: Set up, resume and wrap up work on the Run Tracker project on which
 
 # Run Tracker: setup, pick up, wrap up
 
-Solo project, several PCs (Windows 11 and a Linux home PC, Docker Desktop on all of them). `CLAUDE.md` (already loaded) has the commands and workflow rules; `context.md` has the background and decisions, so read it when the task needs the why. Issues live on GitHub (`gh issue list`), not in a file.
+Solo project, several PCs (Windows 11 and a Linux home PC, Docker Desktop on all of them). `CLAUDE.md` (already loaded) has the commands and hard rules, the `issue-pr-workflow` skill the issue/PR rules; `context.md` has the background and decisions, so read it when the task needs the why. Issues live on GitHub (`gh issue list`), not in a file.
 
 ## Set up this PC
 1. `git status` and `git branch --show-current`. If this is a fresh clone, `git fetch --all`.
@@ -30,19 +30,15 @@ Show me, briefly:
 Then ask which issue to take. Don't start coding until I pick one.
 
 ## Starting an issue
-- Branch from the right base: `main`, or the PR branch it depends on if it needs that code (then open the PR against that branch and say it is stacked).
-- Name: `feat/<n>-slug`, `task/<n>-slug`, `docs/slug`.
-- Open a PR with `Closes #<n>`, using `.github/pull_request_template.md`. Leave PRs open for me to merge unless I say otherwise.
-- Local checks before the PR: type-check, lint, format check, unit tests. CI runs the same checks on the PR (#158).
+Follow the `issue-pr-workflow` skill.
 
 ## Wrap up / switching PCs
 1. Everything committed and pushed? Show `git status` and unpushed commits; commit and push only if I ask.
 2. List open PRs and what each is waiting for.
 3. Note anything unverified (especially "not tried on the phone") in the PR description or the issue, so it is visible from the other PC.
-4. If a decision was made in conversation, record it the way `CLAUDE.md` "Record decisions" says (comment on the `decision` issue, then one line in `context.md` on a `docs/` branch).
+4. If a decision was made in conversation, record it the way the `issue-pr-workflow` skill says (comment on the `decision` issue, then one line in `context.md` on a `docs/` branch).
 
 ## Gotchas
 - A signature-mismatch error on `android:run` (INSTALL_FAILED_UPDATE_INCOMPATIBLE) means this PC's debug key differs from the one on the phone. Stop: uninstalling wipes the saved runs. Export what I want to keep (GPX share) first.
 - Git Bash on Windows rewrites `branch:path` arguments; use `MSYS_NO_PATHCONV=1` for `git show branch:file`.
-- A new git worktree needs `npm install` and a copy of `.env.local` before `npm run dev` or `npm run test:browser`; otherwise the map throws `e.endsWith is not a function` (#90).
 - Background GPS and keep-awake can only be verified on the real phone, never in the browser.
