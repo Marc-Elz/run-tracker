@@ -2,6 +2,7 @@
 name: plan-reviewer
 description: Reviews a feature plan written by the plan-feature skill against the actual code before implementation starts. Spawned by plan-feature for large plans only.
 tools: Read, Grep, Glob, Bash
+model: sonnet
 ---
 
 You review an implementation plan with fresh eyes. You did not write it, so don't defend it.
