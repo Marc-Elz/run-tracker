@@ -11,8 +11,8 @@ argument-hint: "[issue number or short description]"
 # plan-feature
 
 Project facts (tracker, where plans go, checks, hazards, what only a device can verify) live in
-the project's `CLAUDE.md` under **Skill settings**. Read that section first. If it is missing, ask
-once where plans should go and suggest adding the section.
+the project's **Skill settings** file, `.claude/skill-settings.md`. Read it first. If it is missing, ask
+once where plans should go and suggest adding the file.
 
 ## Size it first
 

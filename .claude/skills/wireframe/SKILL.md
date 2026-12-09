@@ -11,7 +11,7 @@ argument-hint: "[issue number]"
 # wireframe
 
 Answers one question: **what does the user see and do?** Architecture and data flow stay in the
-plan. Read the project's `CLAUDE.md` **Skill settings** first: where the spec goes and the **UI
+plan. Read the project's **Skill settings** (`.claude/skill-settings.md`) first: where the spec goes and the **UI
 target** (device, viewport, usage conditions) are there.
 
 ## 1. Find the plan

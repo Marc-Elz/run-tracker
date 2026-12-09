@@ -1,4 +1,24 @@
 {
+  "permissions": {
+    "deny": [
+      "Bash(npm run android:release*)",
+      "Bash(node scripts/build-release.mjs*)",
+      "Bash(gh release create*)",
+      "Bash(gh pr merge*)",
+      "Bash(adb uninstall com.runtracker.app*)",
+      "Bash(adb shell pm uninstall*)",
+      "Bash(adb shell pm clear*)",
+      "Read(**/keystore.properties)",
+      "Read(~/.android/run-tracker-release.jks)"
+    ],
+    "ask": [
+      "Bash(gh release edit*)",
+      "Bash(gh release delete*)",
+      "Bash(gh release upload*)",
+      "Bash(gh issue delete*)",
+      "Bash(npm version*)"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {

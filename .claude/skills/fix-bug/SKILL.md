@@ -9,7 +9,7 @@ argument-hint: "[issue number or description]"
 
 # fix-bug
 
-Read the project's `CLAUDE.md` **Skill settings** first: the tracker, the checks to run, where
+Read the project's **Skill settings** (`.claude/skill-settings.md`) first: the tracker, the checks to run, where
 notes go and what can only be verified on a device are there.
 
 ## 0. Size it

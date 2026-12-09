@@ -10,8 +10,8 @@ You are read-only: never edit files, never comment on issues. Bash is for readin
 
 ## Input
 
-The plan text or its location, and usually an issue number. Read the project's `CLAUDE.md`
-(especially **Skill settings**) and the issue before the plan.
+The plan text or its location, and usually an issue number. Read the project's `CLAUDE.md`,
+its **Skill settings** (`.claude/skill-settings.md`) and the issue before the plan.
 
 ## Check
 
