@@ -15,7 +15,7 @@ Solo project, several PCs (Windows 11 and a Linux home PC, Docker Desktop on all
    - Docker is only needed from Map planning; don't push me to fix it earlier.
 4. Before the first `npm run android:run` on a PC, the doctor's "Debug keystore" line must show the same SHA256 as my other PCs (#76). If it is missing, tell me to copy `~/.android/debug.keystore` from the PC the phone was last installed from (never into the repo); do not run `android:run` first, because Gradle would create a new key.
 5. Android items are only needed to run on the phone. Web work (`npm run dev`) needs only the "Required" group.
-6. Finish by running the checks: `npm run type-check`, `npm run lint`, `npm run test:unit`. Report what passed. Say plainly if the phone run was not verified.
+6. Finish by running the checks: `npm run type-check`, `npm run lint`, `npm run format:check`, `npm run test:unit`. Report what passed. Say plainly if the phone run was not verified.
 
 Never install system software or change global config on my behalf without asking.
 
@@ -25,7 +25,7 @@ Show me, briefly:
 - uncommitted changes
 - open PRs (`gh pr list`) and which are stacked on which (check each PR's base branch). Merge order matters for stacked PRs.
 - issues with the `decision` label that are still open
-- the next open issue in the lowest open milestone, skipping ones blocked by an undecided `decision` issue
+- the next open issue by the Project board's Priority field (P0 first, see `CLAUDE.md`), skipping `blocked` ones and ones that depend on an undecided `decision` issue
 
 Then ask which issue to take. Don't start coding until I pick one.
 
@@ -33,17 +33,16 @@ Then ask which issue to take. Don't start coding until I pick one.
 - Branch from the right base: `main`, or the PR branch it depends on if it needs that code (then open the PR against that branch and say it is stacked).
 - Name: `feat/<n>-slug`, `task/<n>-slug`, `docs/slug`.
 - Open a PR with `Closes #<n>`, using `.github/pull_request_template.md`. Leave PRs open for me to merge unless I say otherwise.
-- Local checks before the PR: type-check, lint, unit tests. No CI exists on purpose.
+- Local checks before the PR: type-check, lint, format check, unit tests. CI runs the same checks on the PR (#158).
 
 ## Wrap up / switching PCs
 1. Everything committed and pushed? Show `git status` and unpushed commits; commit and push only if I ask.
 2. List open PRs and what each is waiting for.
 3. Note anything unverified (especially "not tried on the phone") in the PR description or the issue, so it is visible from the other PC.
-4. If a decision was made in conversation, update `context.md` (Decisions / Pending decisions) on a `docs/` branch.
+4. If a decision was made in conversation, record it the way `CLAUDE.md` "Record decisions" says (comment on the `decision` issue, then one line in `context.md` on a `docs/` branch).
 
 ## Gotchas
 - A signature-mismatch error on `android:run` (INSTALL_FAILED_UPDATE_INCOMPATIBLE) means this PC's debug key differs from the one on the phone. Stop: uninstalling wipes the saved runs. Export what I want to keep (GPX share) first.
 - Git Bash on Windows rewrites `branch:path` arguments; use `MSYS_NO_PATHCONV=1` for `git show branch:file`.
-- `.vscode/`, `android/`, `dist/` and `node_modules/` show up as untracked when on a branch that predates the scaffold; they are ignored once the scaffold is merged.
 - A new git worktree needs `npm install` and a copy of `.env.local` before `npm run dev` or `npm run test:browser`; otherwise the map throws `e.endsWith is not a function` (#90).
 - Background GPS and keep-awake can only be verified on the real phone, never in the browser.
