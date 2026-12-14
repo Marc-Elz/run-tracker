@@ -6,6 +6,7 @@ import SettingsView from '@/views/SettingsView.vue'
 import RunSummaryView from '@/views/RunSummaryView.vue'
 import TrainingView from '@/views/TrainingView.vue'
 import ProgramView from '@/views/ProgramView.vue'
+import LinkRunsView from '@/views/LinkRunsView.vue'
 import ProgramFormView from '@/views/ProgramFormView.vue'
 import SessionEditorView from '@/views/SessionEditorView.vue'
 import SessionView from '@/views/SessionView.vue'
@@ -25,6 +26,7 @@ export const routes = [
   { path: '/training/new', name: 'program-new', component: ProgramFormView },
   { path: '/training/:id', name: 'program', component: ProgramView },
   { path: '/training/:id/edit', name: 'program-edit', component: ProgramFormView },
+  { path: '/training/:id/link', name: 'link-runs', component: LinkRunsView },
   { path: '/training/:id/session/new', name: 'session-new', component: SessionEditorView },
   { path: '/training/:id/session/:sid', name: 'session', component: SessionView },
   { path: '/training/:id/session/:sid/edit', name: 'session-edit', component: SessionEditorView },

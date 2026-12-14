@@ -371,6 +371,26 @@ export const useRunStore = defineStore('run', () => {
   /** Link a saved run to a session, or unlink it with null; resolves with the link as stored */
   const linkRun = (id: string, session: string | null) => repo.setRunSession(id, session)
 
+  /**
+   * Link runs to sessions one by one (#230). Resolves with the ids of the runs that got their
+   * session: a write that fails, or a session that is gone, leaves that run as it was.
+   */
+  async function linkRuns(
+    links: readonly { runId: string; sessionId: string }[],
+    onProgress?: (done: number) => void,
+  ): Promise<string[]> {
+    const linked: string[] = []
+    for (const [i, link] of links.entries()) {
+      try {
+        if ((await linkRun(link.runId, link.sessionId)) !== null) linked.push(link.runId)
+      } catch (err) {
+        console.warn('[db] could not link run', link.runId, err)
+      }
+      onProgress?.(i + 1)
+    }
+    return linked
+  }
+
   /** Name a saved run; blank clears the name. Resolves with the name as stored. */
   async function renameRun(id: string, name: string): Promise<string | null> {
     const stored = name.trim().slice(0, MAX_RUN_NAME_LENGTH) || null
@@ -549,6 +569,7 @@ export const useRunStore = defineStore('run', () => {
     applyStepChange,
     doneSessionIds,
     linkRun,
+    linkRuns,
     renameRun,
     reset,
     discard,

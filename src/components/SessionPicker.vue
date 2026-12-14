@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import RunShapeBar from '@/components/RunShapeBar.vue'
 import { useBackInterceptor } from '@/composables/useBackButton'
+import type { Shape } from '@/lib/runShape'
 import { followedProgramId } from '@/lib/settings'
 import {
   nextSession,
@@ -15,8 +17,15 @@ import { useTrainingStore } from '@/stores/training'
 /**
  * Pick a session of any program (#148): the run summary's "Link to a session" and the Run
  * screen's ⇄ both use it. It only reports the pick; the parent stores it. Mount it while open:
- * it loads on mount, and Back closes it while it is mounted.
+ * it loads on mount, and Back closes it while it is mounted. "Link runs" (#230) keeps it to one
+ * program and adds suggestions, with the run's pattern to compare theirs with.
  */
+export interface PickerSuggestion {
+  sessionId: string
+  /** Why it is suggested, e.g. "Next · Close" */
+  mark: string
+  shape: Shape | null
+}
 const props = defineProps<{
   title: string
   /** The parent is storing a pick: no closing or picking meanwhile */
@@ -25,11 +34,20 @@ const props = defineProps<{
   error?: string | null
   /** The session the caller has now, marked in the list */
   selectedId?: string | null
+  /** Only this program's sessions, without a program choice */
+  onlyProgramId?: string
+  /** Shown above the list */
+  suggestions?: readonly PickerSuggestion[]
+  /** The run's own pattern, shown above the suggestions */
+  runShape?: Shape | null
+  /** Offers to take the choice away, under this label */
+  clearLabel?: string
 }>()
 const emit = defineEmits<{
   /** `isNext`: the followed program's next session, i.e. what is offered without a pick */
   pick: [sessionId: string, isNext: boolean]
   close: []
+  clear: []
 }>()
 
 const run = useRunStore()
@@ -58,6 +76,21 @@ const choices = computed(() =>
     .filter((s) => s.type !== 'rest'),
 )
 
+/** The suggestions whose session is in the list */
+const suggested = computed(() =>
+  (props.suggestions ?? []).flatMap((s) => {
+    const session = choices.value.find((c) => c.id === s.sessionId)
+    return session ? [{ ...s, session }] : []
+  }),
+)
+/** One time scale for the run and the suggestions, so the bars can be compared */
+const scale = computed(() =>
+  Math.max(
+    props.runShape?.length ?? 0,
+    ...suggested.value.map((s) => (props.runShape ? (s.shape?.length ?? 0) : 0)),
+  ),
+)
+
 /** Where the list opens: the session this program would offer next */
 const firstUp = computed(
   () => nextSession(sessions.value, doneIds.value, skippedIds.value)?.id ?? null,
@@ -65,14 +98,18 @@ const firstUp = computed(
 
 /** The "Next" mark, only in the followed program: picking it means "no pick" */
 const nextId = computed(() =>
-  programId.value !== null && programId.value === followedProgramId.value ? firstUp.value : null,
+  props.onlyProgramId === undefined &&
+  programId.value !== null &&
+  programId.value === followedProgramId.value
+    ? firstUp.value
+    : null,
 )
 
 onMounted(async () => {
   try {
     programs.value = await training.listPrograms()
     const followed = programs.value.find((p) => p.id === followedProgramId.value)
-    programId.value = (followed ?? programs.value[0])?.id ?? null
+    programId.value = props.onlyProgramId ?? (followed ?? programs.value[0])?.id ?? null
     doneIds.value = new Set(await run.doneSessionIds())
     // Skips are a nicety, as in usePlannedSession: without them the list still works
     skippedIds.value = new Set(
@@ -118,7 +155,8 @@ async function changeProgram() {
 async function scrollToFirstUp() {
   await nextTick()
   const id = firstUp.value
-  if (id === null) return
+  // Suggestions come first, so the list opens on them
+  if (id === null || suggested.value.length > 0) return
   const item = list.value?.querySelector<HTMLElement>(`[data-session="${id}"]`)
   // jsdom has no scrollIntoView; the list then simply starts at the top
   item?.scrollIntoView?.({ block: 'center' })
@@ -133,14 +171,39 @@ function pick(id: string) {
   <div class="backdrop" @click.self="close()">
     <div class="dialog" role="dialog" aria-modal="true" :aria-label="title">
       <h2>{{ title }}</h2>
-      <label v-if="programs.length > 1" class="field">
+      <label v-if="programs.length > 1 && onlyProgramId === undefined" class="field">
         <span>Program</span>
         <select v-model="programId" :disabled="busy" @change="changeProgram()">
           <option v-for="p in programs" :key="p.id" :value="p.id">{{ p.name }}</option>
         </select>
       </label>
+      <div v-if="runShape" class="this-run">
+        <span class="hint">This run</span>
+        <RunShapeBar :shape="runShape" :scale="scale" />
+      </div>
       <p v-if="loading" class="hint">Loading…</p>
       <ul v-else ref="list" class="choices">
+        <template v-if="suggested.length > 0">
+          <li class="choices__heading">Suggested</li>
+          <li v-for="s in suggested" :key="`suggested-${s.sessionId}`">
+            <button
+              class="choice suggestion"
+              :class="{ 'choice--selected': s.sessionId === selectedId }"
+              :disabled="busy"
+              @click="pick(s.sessionId)"
+            >
+              <span class="choice__week">W{{ s.session.week }}</span>
+              <span class="choice__title">{{
+                sessionTitle(s.session, choiceSteps.get(s.sessionId) ?? [])
+              }}</span>
+              <span class="choice__mark">{{ s.mark }}</span>
+              <span v-if="runShape && s.shape" class="suggestion__shape">
+                <RunShapeBar :shape="s.shape" :scale="scale" />
+              </span>
+            </button>
+          </li>
+          <li class="choices__heading">All sessions</li>
+        </template>
         <li v-for="s in choices" :key="s.id" :data-session="s.id">
           <button
             class="choice"
@@ -160,6 +223,9 @@ function pick(id: string) {
       </ul>
       <p v-if="failed" class="notice" role="alert">Could not read the sessions.</p>
       <p v-if="error" class="notice" role="alert">{{ error }}</p>
+      <button v-if="clearLabel" class="btn" :disabled="busy" @click="emit('clear')">
+        {{ clearLabel }}
+      </button>
       <button class="btn" :disabled="busy" @click="close()">Cancel</button>
     </div>
   </div>
@@ -242,6 +308,29 @@ function pick(id: string) {
   color: #f4f6f8;
   font-size: 1.1rem;
   text-align: left;
+}
+
+.this-run {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.choices__heading {
+  padding: 0.75rem 0.5rem 0.25rem;
+  color: #9aa5b1;
+  font-size: 0.85rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.suggestion {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+.suggestion__shape {
+  grid-column: 1 / -1;
 }
 
 .choice--selected {
