@@ -76,6 +76,10 @@ export const sessionColor = (family: ColorFamily, index: number, count: number) 
 export const familyRamp = (family: ColorFamily): string[] =>
   [0, 0.5, 1].map((t) => colorAt(family, t))
 
+/** The whole family as a CSS gradient, light to dark */
+export const familyGradient = (family: ColorFamily) =>
+  `linear-gradient(90deg, ${familyRamp(family).join(', ')})`
+
 export interface RunColor {
   color: string
   /** Null: no program (no session, or its session or program is gone) */
@@ -135,7 +139,7 @@ export function runColors(
 }
 
 /**
- * The heatmap filter: programs (null is "No program") and session types. Within a list any
+ * The run filter of the heatmap and History: programs (null is "No program") and session types. Within a list any
  * match counts, and the two lists combine: programs [a, b] with types [long] keeps the long
  * runs of a and b. An empty list leaves that side open, so the empty filter keeps every run.
  */
@@ -168,7 +172,7 @@ export const filterRuns = (
 ) => runIds.filter((id) => matchesFilter(colors.get(id) ?? NO_PROGRAM, filter))
 
 export interface FilterOptions {
-  /** Programs with runs on the map, with their run count, in the order given */
+  /** Programs with runs, with their run count, in the order given */
   programs: { id: string; name: string; family: ColorFamily; count: number }[]
   /** Session types with runs, in the app's type order */
   types: { type: SessionType; label: string; count: number }[]
