@@ -4,6 +4,7 @@ import {
   checkSession,
   checkSteps,
   checkWeeksKeepSessions,
+  copyProgram,
   fromBlocks,
   toBlocks,
   TrainingError,
@@ -71,6 +72,17 @@ export const useTrainingStore = defineStore('training', () => {
     const family = checkFamily(colorFamily ?? program.colorFamily)
     checkWeeksKeepSessions(checked.weeks, await repo.listSessions(id))
     await repo.updateProgram({ ...program, ...checked, colorFamily: family })
+  }
+
+  /** Stores a copy of a program, without its progress (#253), and resolves with the copy's id */
+  async function duplicateProgram(id: string): Promise<string> {
+    const program = await requireProgram(id)
+    const sessions = await repo.listSessions(id)
+    const steps = [...(await repo.loadProgramSteps(id)).values()].flat()
+    const copy = copyProgram({ program, sessions, steps }, Date.now())
+    const outcome = await repo.importProgram(copy)
+    if (outcome !== 'added') throw new Error(`Could not store the copy of the program: ${outcome}`)
+    return copy.program.id
   }
 
   /**
@@ -143,6 +155,7 @@ export const useTrainingStore = defineStore('training', () => {
     getProgram: (id: string) => repo.getProgram(id),
     createProgram,
     updateProgram,
+    duplicateProgram,
     deleteProgram,
     suggestedFamily,
     listSessions: (programId: string) => repo.listSessions(programId),

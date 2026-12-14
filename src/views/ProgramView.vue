@@ -66,6 +66,26 @@ function toggleFollow() {
   setFollowedProgram(following.value ? null : id.value)
 }
 
+const duplicating = ref(false)
+const duplicateFailed = ref(false)
+
+/** Copy the program (#253) and open the copy's form, with the copy itself behind it for Back */
+async function duplicate() {
+  if (duplicating.value) return
+  duplicating.value = true
+  duplicateFailed.value = false
+  try {
+    const copyId = await training.duplicateProgram(id.value)
+    await router.replace({ name: 'program', params: { id: copyId } })
+    await router.push({ name: 'program-edit', params: { id: copyId } })
+  } catch (err) {
+    console.warn('[db] could not duplicate program', err)
+    duplicateFailed.value = true
+  } finally {
+    duplicating.value = false
+  }
+}
+
 /** Every week of the program, empty ones included, with its sessions in order */
 const weeks = computed(() =>
   Array.from({ length: program.value?.weeks ?? 0 }, (_, i) => ({
@@ -240,6 +260,13 @@ onMounted(load)
           + Add session to week {{ w.week }}
         </RouterLink>
       </section>
+
+      <button class="btn btn--wide duplicate" :disabled="duplicating" @click="duplicate()">
+        Duplicate program
+      </button>
+      <p v-if="duplicateFailed" class="field-error duplicate-failed" role="alert">
+        Could not duplicate the program
+      </p>
     </template>
   </main>
 </template>
@@ -365,6 +392,14 @@ onMounted(load)
   padding: 0.75rem 1.5rem;
   border-top: 1px solid #2a2f36;
   color: #9aa5b1;
+}
+
+.duplicate {
+  margin-top: 2rem;
+}
+
+.duplicate-failed {
+  margin: 0.5rem 1.5rem 0;
 }
 
 .add {
