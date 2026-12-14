@@ -98,18 +98,18 @@ describe('training store', () => {
     async function content(training: ReturnType<typeof useTrainingStore>, id: string) {
       const sessions = await training.listSessions(id)
       const steps = await training.loadProgramSteps(id)
-      return sessions.map(({ week, position, type, title, notes, id: sid }) => (({
-	week,
-	position,
-	type,
-	title,
-	notes,
-	steps: (steps.get(sid) ?? []).map((s) => ({
-		...s,
-		id: '',
-		sessionId: ''
-	}))
-})))
+      return sessions.map(({ week, position, type, title, notes, id: sid }) => ({
+        week,
+        position,
+        type,
+        title,
+        notes,
+        steps: (steps.get(sid) ?? []).map((s) => ({
+          ...s,
+          id: '',
+          sessionId: '',
+        })),
+      }))
     }
 
     async function ids(training: ReturnType<typeof useTrainingStore>, id: string) {
