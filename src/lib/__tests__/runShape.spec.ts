@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import type { TrackPoint } from '@/lib/geo'
 import type { SessionStep } from '@/lib/training'
-import { fitLabel, planShape, runShape, shapeBlocks, shapeFit, shapeText } from '../runShape'
+import {
+  fitLabel,
+  planShape,
+  runShape,
+  shapeBlocks,
+  shapeFit,
+  shapeLabels,
+  shapeText,
+} from '../runShape'
 
 const RUN = 2.7
 const WALK = 1.4
@@ -151,6 +159,40 @@ describe('shapeFit', () => {
     for (const other of [intervals(4, 3, 3), intervals(3, 10, 5), [step('walk', 45)]]) {
       expect(shapeFit(planShape(other)!, run)).toBeGreaterThan(own)
     }
+  })
+})
+
+describe('shapeLabels', () => {
+  const cells = (...parts: [boolean, number][]) =>
+    parts.flatMap(([run, n]) => Array<boolean>(n).fill(run))
+  const text = (shape: boolean[], scale?: number) =>
+    shapeLabels(shape, scale).map((l) => `${l.run ? 'R' : 'w'}${l.minutes}`)
+
+  it('writes rounded minutes in the middle of each block, none under half a minute', () => {
+    const shape = cells([false, 15], [true, 5], [false, 1], [true, 9])
+    expect(shapeLabels(shape)).toEqual([
+      { run: false, minutes: 5, at: 0.25 },
+      { run: true, minutes: 2, at: 17.5 / 30 },
+      { run: true, minutes: 3, at: 25.5 / 30 },
+    ])
+  })
+
+  it('labels every block of short intervals, also in a run of over an hour', () => {
+    const shape = cells(
+      ...Array.from(
+        { length: 23 },
+        (_, i) => [i % 2 === 0, i % 2 === 0 ? 3 : 6] as [boolean, number],
+      ),
+      [false, 100],
+    )
+    expect(text(shape)).toHaveLength(24)
+  })
+
+  it('keeps the longer block where two of a kind would overlap', () => {
+    const shape = cells([true, 3], [false, 2], [true, 6], [false, 400])
+    expect(text(shape)).toEqual(['w1', 'R2', 'w133'])
+    // A wider scale takes room away too
+    expect(text(cells([true, 3], [false, 3], [true, 6]), 400)).toEqual(['w1', 'R2'])
   })
 })
 

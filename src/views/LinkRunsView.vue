@@ -512,7 +512,7 @@ onMounted(load)
 
 /* As high as the bar from the start, so rows don't jump when it comes in */
 .run__shape {
-  min-height: 1.5rem;
+  min-height: 3rem;
 }
 
 .run__choice {

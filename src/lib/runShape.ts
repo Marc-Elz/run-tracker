@@ -144,6 +144,8 @@ export type FitLabel = 'good' | 'close' | 'weak'
 export const fitLabel = (fit: number): FitLabel =>
   fit <= GOOD_FIT ? 'good' : fit <= CLOSE_FIT ? 'close' : 'weak'
 
+const cellMinutes = (cells: number) => Math.round((cells * CELL_S) / 60)
+
 /** The shape as blocks, for the bar and its description */
 export function shapeBlocks(shape: Shape): { run: boolean; cells: number }[] {
   const blocks: { run: boolean; cells: number }[] = []
@@ -158,8 +160,47 @@ export function shapeBlocks(shape: Shape): { run: boolean; cells: number }[] {
 /** "walk 5, run 3, walk 3 min", for screen readers; blocks under half a minute read as "under 1" */
 export function shapeText(shape: Shape): string {
   const parts = shapeBlocks(shape).map(({ run, cells }) => {
-    const minutes = Math.round((cells * CELL_S) / 60)
+    const minutes = cellMinutes(cells)
     return `${run ? 'run' : 'walk'} ${minutes === 0 ? 'under 1' : minutes}`
   })
   return `${parts.join(', ')} min`
+}
+
+/** Narrowest bar the minutes must stay readable in, and room for a digit, in px */
+const BAR_PX = 260
+const DIGIT_PX = 6.5
+const GAP_PX = 2
+
+export interface ShapeLabel {
+  run: boolean
+  /** Whole minutes of the block */
+  minutes: number
+  /** Middle of the block, as a share of the shape (0 to 1) */
+  at: number
+}
+
+/**
+ * The minutes to write at the blocks of a bar, rounded. Running and walking are written on lines
+ * of their own, so a label only has to fit between its own kind; where it doesn't, the longer
+ * block keeps its label. Blocks under half a minute get none. `scale`: see `RunShapeBar`.
+ */
+export function shapeLabels(shape: Shape, scale = shape.length): ShapeLabel[] {
+  let start = 0
+  const all = shapeBlocks(shape).map(({ run, cells }) => {
+    const label = { run, cells, middle: start + cells / 2, minutes: cellMinutes(cells) }
+    start += cells
+    return label
+  })
+  const width = (l: { minutes: number }) => String(l.minutes).length * DIGIT_PX
+  const kept: typeof all = []
+  for (const l of all.filter((x) => x.minutes > 0).sort((a, b) => b.cells - a.cells)) {
+    const fits = kept.every((k) => {
+      const distance = (Math.abs(k.middle - l.middle) / scale) * BAR_PX
+      return k.run !== l.run || distance >= (width(k) + width(l)) / 2 + GAP_PX
+    })
+    if (fits) kept.push(l)
+  }
+  return kept
+    .sort((a, b) => a.middle - b.middle)
+    .map(({ run, minutes, middle }) => ({ run, minutes, at: middle / shape.length }))
 }
