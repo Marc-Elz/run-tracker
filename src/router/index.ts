@@ -13,6 +13,7 @@ import StepEditorView from '@/views/StepEditorView.vue'
 import TimerView from '@/views/TimerView.vue'
 import TimerPresetView from '@/views/TimerPresetView.vue'
 import { useRunStore } from '@/stores/run'
+import { useRunFilterStore } from '@/stores/runFilter'
 
 export const routes = [
   { path: '/', name: 'run', component: RunView },
@@ -50,6 +51,13 @@ const router = createRouter({
 // A run in progress keeps you on the run screen until it is stopped and saved
 router.beforeEach((to) => {
   if (to.name !== 'run' && useRunStore().status !== 'idle') return { name: 'run' }
+})
+
+// Another tab clears the run filter (#248), so it can't hide runs unnoticed later. History, the
+// heatmap and a run opened from them keep it, so going back shows the same list.
+const CLEARS_FILTER = new Set<unknown>(['run', 'training', 'settings'])
+router.afterEach((to, _from, failure) => {
+  if (!failure && CLEARS_FILTER.has(to.name)) useRunFilterStore().clear()
 })
 
 export default router

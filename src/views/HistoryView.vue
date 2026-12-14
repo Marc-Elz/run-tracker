@@ -6,6 +6,7 @@ import {
   formatDistanceKm,
   formatDuration,
   formatPace,
+  formatRunCount,
   formatRunDate,
   runTitle,
 } from '@/lib/format'
@@ -13,6 +14,11 @@ import { summarizeRuns } from '@/lib/historyStats'
 import { paceSecPerKm } from '@/lib/runStats'
 import type { RunRecord } from '@/lib/db/runRepository'
 import PeriodStrip from '@/components/PeriodStrip.vue'
+import RunFilterButton from '@/components/RunFilterButton.vue'
+import RunFilterChips from '@/components/RunFilterChips.vue'
+import RunFilterSheet from '@/components/RunFilterSheet.vue'
+import { useRunFilter } from '@/composables/useRunFilter'
+import { useRunFilterStore } from '@/stores/runFilter'
 import { usePeriodStore } from '@/stores/period'
 import { inPeriod, monthRange, periodLabel } from '@/lib/runPeriod'
 
@@ -40,12 +46,25 @@ const range = computed(() =>
 )
 const period = computed(() => (range.value ? periodStore.periodFor(range.value) : null))
 const isAll = computed(() => (range.value ? periodStore.isAll(range.value) : true))
-const shownRuns = computed(() =>
+const periodRuns = computed(() =>
   runs.value.filter((r) => period.value !== null && inPeriod(r.startedAt, period.value)),
 )
 const showAllTime = () => range.value && periodStore.showAll(range.value)
 
-// This week and this month count every run; the third card and the records only the period's
+// The program and session type filter (#248), shared with the heatmap: works inside the period
+const runFilter = useRunFilterStore()
+const {
+  programs,
+  load: loadTraining,
+  filtered,
+  shownIds,
+  options,
+} = useRunFilter(computed(() => periodRuns.value.map((r) => r.id)))
+const shownRuns = computed(() => periodRuns.value.filter((r) => shownIds.value.has(r.id)))
+const sheetOpen = ref(false)
+
+// This week and this month count every run; the third card and the records only
+// the period's, and of those the ones the filter keeps
 const stats = computed(() => summarizeRuns(runs.value, loadedAt.value))
 const periodStats = computed(() => summarizeRuns(shownRuns.value, loadedAt.value))
 const periods = computed(() => [
@@ -62,7 +81,10 @@ async function load() {
   failed.value = false
   loadedAt.value = Date.now()
   try {
-    runs.value = await run.listFinished()
+    const list = await run.listFinished()
+    // Before the list shows, so a filter that is already on never flashes the other runs
+    await loadTraining(list)
+    runs.value = list
   } catch (err) {
     console.warn('[db] could not list runs', err)
     failed.value = true
@@ -78,17 +100,19 @@ onMounted(load)
   <main class="history">
     <h1>History</h1>
 
-    <PeriodStrip
-      v-if="range && period && range.from !== range.to"
-      class="sticky"
-      :range="range"
-      :period="period"
-      :is-default="periodStore.isDefault(range)"
-      :is-all="isAll"
-      @change="periodStore.choose($event)"
-      @default="periodStore.resetToDefault()"
-      @all="showAllTime()"
-    />
+    <div v-if="range && period && (range.from !== range.to || filtered)" class="sticky">
+      <PeriodStrip
+        v-if="range.from !== range.to"
+        :range="range"
+        :period="period"
+        :is-default="periodStore.isDefault(range)"
+        :is-all="isAll"
+        @change="periodStore.choose($event)"
+        @default="periodStore.resetToDefault()"
+        @all="showAllTime()"
+      />
+      <RunFilterChips v-if="filtered" :programs="programs" />
+    </div>
 
     <section v-if="failed" class="empty">
       <p>Could not load runs</p>
@@ -115,13 +139,20 @@ onMounted(load)
         </p>
       </section>
 
-      <RouterLink v-if="runs.length > 0" :to="{ name: 'heatmap' }" class="map-link">
-        {{ isAll ? 'Map of all routes' : 'Map of these routes' }}
-      </RouterLink>
+      <div v-if="runs.length > 0" class="actions">
+        <RunFilterButton v-if="options" @click="sheetOpen = true" />
+        <RouterLink :to="{ name: 'heatmap' }" class="map-link">
+          {{ isAll && !filtered ? 'Map of all routes' : 'Map of these routes' }}
+        </RouterLink>
+      </div>
 
-      <section v-if="runs.length > 0 && shownRuns.length === 0 && period" class="empty">
+      <section v-if="runs.length > 0 && periodRuns.length === 0 && period" class="empty">
         <p>No runs in {{ periodLabel(period) }}</p>
         <button class="btn" @click="showAllTime()">Show all time</button>
+      </section>
+      <section v-else-if="runs.length > 0 && shownRuns.length === 0" class="empty" role="status">
+        <p>No runs match these filters</p>
+        <button class="btn" @click="runFilter.clear()">Clear filter</button>
       </section>
 
       <ul class="list">
@@ -143,6 +174,14 @@ onMounted(load)
         </li>
       </ul>
     </template>
+
+    <RunFilterSheet
+      v-if="sheetOpen && options"
+      :options="options"
+      :total="periodRuns.length"
+      :summary="formatRunCount(shownRuns.length, runs.length)"
+      @close="sheetOpen = false"
+    />
   </main>
 </template>
 
@@ -164,7 +203,7 @@ h1 {
   margin: max(1.5rem, env(safe-area-inset-top)) 1.5rem 1rem;
 }
 
-/* The period stays in view while the list scrolls under it: below the status bar, with the
+/* The period and the active filter stay in view while the list scrolls under it: below the status bar, with the
    gap above it filled so rows don't show through there */
 .sticky {
   position: sticky;
@@ -172,8 +211,16 @@ h1 {
   box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 0 #101418;
   z-index: 1;
   margin-bottom: 0.75rem;
+  background: #101418;
+}
+
+.sticky .period {
   padding-left: 1.5rem;
   padding-right: 1.5rem;
+}
+
+.sticky .chips {
+  padding: 0.15rem 1.5rem 0.5rem;
 }
 
 .stats {
@@ -214,17 +261,29 @@ h1 {
   font-variant-numeric: tabular-nums;
 }
 
+/* Filter and map side by side, in equal halves; the map takes the row when there is no filter */
+.actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  margin: 0 1.5rem 1rem;
+}
+
 .map-link {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 3.5rem;
-  margin: 0 1.5rem 1rem;
+  padding: 0 0.4rem;
   border-radius: 1rem;
   background: #3b4652;
   color: #fff;
   font-size: 1.1rem;
   font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
   text-decoration: none;
 }
 

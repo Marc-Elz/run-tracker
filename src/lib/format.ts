@@ -23,6 +23,12 @@ export function formatDistanceKm(meters: number): string {
   return (meters / 1000).toFixed(2)
 }
 
+/** "12 runs", or "3 of 12 runs" when only some of them are shown */
+export function formatRunCount(shown: number, total: number): string {
+  const unit = total === 1 ? 'run' : 'runs'
+  return shown === total ? `${total} ${unit}` : `${shown} of ${total} ${unit}`
+}
+
 /** Metres -> "350 m" below a km, else "1.5 km" (up to two decimals) */
 export function formatMetres(m: number): string {
   return m < 1000 ? `${Math.round(m)} m` : `${Number((m / 1000).toFixed(2))} km`
