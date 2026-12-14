@@ -310,10 +310,12 @@ function pick(id: string) {
   text-align: left;
 }
 
+/* Indented like the suggestions, so a minute is as wide in every bar */
 .this-run {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+  padding: 0 0.5rem;
 }
 
 .choices__heading {
