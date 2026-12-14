@@ -293,6 +293,54 @@ describe('training screens', () => {
     expect(labels).toContain('Remove from program')
   })
 
+  it.each(['Save', '‹ Cancel'])(
+    'duplicates a program once, opens the copy to rename, and %s lands on the copy (#253)',
+    async (leaveWith) => {
+      const training = useTrainingStore()
+      const id = await training.createProgram(half)
+      await training.saveSession(id, { week: 1, type: 'easy', title: 'Easy', notes: null })
+      const { wrapper, router } = await open(`/training/${id}`, { web: true })
+      const tap = button(wrapper, 'Duplicate program')
+      void tap.trigger('click')
+      await click(tap)
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('program-edit'))
+      await flushPromises()
+
+      const programs = await training.listPrograms()
+      expect(programs).toHaveLength(2)
+      const copy = programs.find((p) => p.id !== id)!
+      expect(router.currentRoute.value.params.id).toBe(copy.id)
+      const name = wrapper.get<HTMLInputElement>('#program-name')
+      expect(name.element.value).toBe('Half marathon (copy)')
+
+      await name.setValue('Half, last year')
+      await click(button(wrapper, leaveWith))
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('program'))
+      await flushPromises()
+      expect(router.currentRoute.value.params.id).toBe(copy.id)
+      expect(wrapper.get('h1').text()).toBe(
+        leaveWith === 'Save' ? 'Half, last year' : 'Half marathon (copy)',
+      )
+      expect(wrapper.text()).toContain('Easy')
+      expect((await training.getProgram(id))!.name).toBe('Half marathon')
+    },
+  )
+
+  it('says so when a program cannot be duplicated, and stays on it (#253)', async () => {
+    const training = useTrainingStore()
+    const repo = createMemoryTrainingRepository()
+    repo.importProgram = async () => {
+      throw new Error('disk full')
+    }
+    training.useRepository(repo)
+    const id = await training.createProgram(half)
+    const { wrapper, router } = await open(`/training/${id}`)
+    await click(button(wrapper, 'Duplicate program'))
+    expect(wrapper.get('[role="alert"]').text()).toBe('Could not duplicate the program')
+    expect(router.currentRoute.value.params.id).toBe(id)
+    expect(button(wrapper, 'Duplicate program').attributes('disabled')).toBeUndefined()
+  })
+
   it('deletes a program after a confirmation naming its sessions and saying runs are kept', async () => {
     const training = useTrainingStore()
     const id = await training.createProgram(half)

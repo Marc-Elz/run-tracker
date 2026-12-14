@@ -111,6 +111,35 @@ export interface ProgramBundle {
   skipped?: string[]
 }
 
+const COPY_SUFFIX = ' (copy)'
+
+/**
+ * A copy of a program with its sessions and steps under new ids (#253), named "<name> (copy)".
+ * Progress stays behind: no runs, skips or start date. Without a colour family, so storing it
+ * picks the least-used one.
+ */
+export function copyProgram(
+  { program, sessions, steps }: ProgramBundle,
+  now: number,
+  newId: () => string = () => crypto.randomUUID(),
+): ProgramBundle {
+  const programId = newId()
+  const sessionIds = new Map(sessions.map((s) => [s.id, newId()]))
+  return {
+    program: {
+      ...program,
+      id: programId,
+      name: program.name.slice(0, MAX_NAME_LENGTH - COPY_SUFFIX.length).trimEnd() + COPY_SUFFIX,
+      startDate: null,
+      colorFamily: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+    sessions: sessions.map((s) => ({ ...s, id: sessionIds.get(s.id)!, programId })),
+    steps: steps.map((s) => ({ ...s, id: newId(), sessionId: sessionIds.get(s.sessionId)! })),
+  }
+}
+
 /** What the user edits; ids and times are set by the store */
 export interface ProgramInput {
   name: string
