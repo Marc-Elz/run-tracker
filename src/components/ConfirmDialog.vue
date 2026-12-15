@@ -1,7 +1,13 @@
 <script setup lang="ts">
 withDefaults(
-  defineProps<{ title: string; busy?: boolean; error?: string | null; confirmLabel?: string }>(),
-  { confirmLabel: 'Delete' },
+  defineProps<{
+    title: string
+    busy?: boolean
+    error?: string | null
+    confirmLabel?: string
+    keepLabel?: string
+  }>(),
+  { confirmLabel: 'Delete', keepLabel: 'Keep' },
 )
 defineEmits<{ keep: []; confirm: [] }>()
 </script>
@@ -14,7 +20,7 @@ defineEmits<{ keep: []; confirm: [] }>()
       <p v-if="error" class="error" role="alert">{{ error }}</p>
       <div class="actions">
         <button class="btn btn--secondary" :disabled="busy" autofocus @click="$emit('keep')">
-          Keep
+          {{ keepLabel }}
         </button>
         <button class="btn btn--danger" :disabled="busy" @click="$emit('confirm')">
           {{ confirmLabel }}

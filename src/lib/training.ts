@@ -516,6 +516,29 @@ export function autoTitle(type: SessionType, steps: SessionStep[]): string {
 export const sessionTitle = (session: ProgramSession, steps: SessionStep[]): string =>
   session.title.trim() || autoTitle(session.type, steps)
 
+/**
+ * Where each session sits in its program: "W3 S2", the second session of week 3. Sessions are
+ * numbered within their week, as on the heatmap: the others skip rest days, and a rest day
+ * (only reached when a run was linked to one anyway) counts every session before it. `sessions` may
+ * hold several programs; each is numbered on its own.
+ */
+export function sessionPlaces(sessions: readonly ProgramSession[]): Map<string, string> {
+  const ordered = [...sessions].sort(
+    (a, b) => a.programId.localeCompare(b.programId) || a.week - b.week || a.position - b.position,
+  )
+  const all = new Map<string, number>()
+  const runnable = new Map<string, number>()
+  const places = new Map<string, string>()
+  for (const s of ordered) {
+    const week = `${s.programId} ${s.week}`
+    all.set(week, (all.get(week) ?? 0) + 1)
+    if (s.type !== 'rest') runnable.set(week, (runnable.get(week) ?? 0) + 1)
+    const n = s.type === 'rest' ? all.get(week)! : runnable.get(week)!
+    places.set(s.id, `W${s.week} S${n}`)
+  }
+  return places
+}
+
 /** What a new step starts with in the step editor (#143) */
 export interface StepDefaults {
   kind: StepKind

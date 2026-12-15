@@ -20,6 +20,7 @@ import {
   programWeek,
   removeStep,
   replaceStep,
+  sessionPlaces,
   sessionTitle,
   stepSummary,
   stepTargetDefaults,
@@ -384,6 +385,30 @@ describe('generated session titles (#143)', () => {
     }
     expect(sessionTitle(session, runWalk)).toBe('8× run 1:00 / walk 1:30')
     expect(sessionTitle({ ...session, title: 'Week 1 day 1' }, runWalk)).toBe('Week 1 day 1')
+  })
+})
+
+describe('session places (#230)', () => {
+  const session = (id: string, week: number, position: number, type = 'easy', programId = 'p') =>
+    ({ id, programId, week, position, type, title: id, notes: null }) as ProgramSession
+
+  it('numbers sessions within their week, skipping rest days, per program', () => {
+    const places = sessionPlaces([
+      session('w2a', 2, 0),
+      session('w1c', 1, 5),
+      session('w1rest', 1, 1, 'rest'),
+      session('w1a', 1, 0),
+      session('w1b', 1, 2),
+      session('q1a', 1, 0, 'easy', 'q'),
+    ])
+    expect(Object.fromEntries(places)).toEqual({
+      w1a: 'W1 S1',
+      w1rest: 'W1 S2',
+      w1b: 'W1 S2',
+      w1c: 'W1 S3',
+      w2a: 'W2 S1',
+      q1a: 'W1 S1',
+    })
   })
 })
 

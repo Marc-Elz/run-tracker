@@ -261,6 +261,13 @@ onMounted(load)
         </RouterLink>
       </section>
 
+      <RouterLink
+        v-if="sessions.some((s) => s.type !== 'rest')"
+        class="btn btn--wide link-runs"
+        :to="{ name: 'link-runs', params: { id } }"
+      >
+        Link runs
+      </RouterLink>
       <button class="btn btn--wide duplicate" :disabled="duplicating" @click="duplicate()">
         Duplicate program
       </button>
@@ -394,7 +401,7 @@ onMounted(load)
   color: #9aa5b1;
 }
 
-.duplicate {
+.link-runs {
   margin-top: 2rem;
 }
 
