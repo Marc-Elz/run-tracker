@@ -7,6 +7,9 @@ import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
 import { formatClock, formatClockSpan } from '@/lib/format'
 import type { SessionStep } from '@/lib/training'
+import type { TrackPoint } from '@/lib/geo'
+import { summarizeTrack } from '@/lib/runStats'
+import type { RunStep, RunStepKind } from '@/lib/stepProgress'
 import RunSummaryView from '../RunSummaryView.vue'
 
 const nav = vi.hoisted(() => ({
@@ -26,10 +29,10 @@ vi.mock('@/lib/shareRun', () => share)
 
 // MapLibre needs WebGL, which jsdom does not have; the map has its own checks in the browser
 const RouteMap = {
-  props: ['route', 'pauses', 'selected', 'lostSpot'],
+  props: ['route', 'pauses', 'selected', 'lostSpot', 'stretches', 'part'],
   emits: ['select-pause'],
   template: `<div>
-    <div class="map-stub" :data-pauses="(pauses ?? []).length" :data-selected="selected" :data-lost="lostSpot ? lostSpot.join(',') : ''">{{ route.lines.length }}</div>
+    <div class="map-stub" :data-pauses="(pauses ?? []).length" :data-selected="selected" :data-lost="lostSpot ? lostSpot.join(',') : ''" :data-part="part" :data-stretches="(stretches ?? []).map((s) => s.kind).join(',')">{{ route.lines.length }}</div>
     <button class="dot-stub" @click="$emit('select-pause', 1)">dot</button>
   </div>`,
 }
@@ -307,6 +310,104 @@ describe('RunSummaryView', () => {
     await button(wrapper, 'Export GPX')!.trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Could not export the run')
+  })
+
+  describe('parts of a session run (#152)', () => {
+    // 11 m north every 2 s: warm-up to fix 10, run to fix 40, cool-down to fix 50, walk home to 59
+    const fixes: TrackPoint[] = Array.from({ length: 60 }, (_, i) => ({
+      lat: 52 + i * 0.0001,
+      lon: 4,
+      timestamp: record.startedAt + i * 2000,
+      accuracy: 5,
+    }))
+    const bound = (i: number) => ({
+      elapsedMs: i * 2000,
+      distanceM: summarizeTrack([fixes.slice(0, i + 1)]).distanceM,
+    })
+    const runStep = (position: number, kind: RunStepKind, from: number, to: number): RunStep => ({
+      position,
+      kind,
+      targetKind: 'none',
+      targetValue: null,
+      paceMin: null,
+      paceMax: null,
+      repetition: null,
+      repetitions: null,
+      startedElapsedMs: bound(from).elapsedMs,
+      startedDistanceM: bound(from).distanceM,
+      endedElapsedMs: bound(to).elapsedMs,
+      endedDistanceM: bound(to).distanceM,
+    })
+
+    async function openSession(steps = true) {
+      const repo = createMemoryRunRepository()
+      await repo.createRun({ ...record, elapsedMs: 118_000 })
+      for (const p of fixes) await repo.addPoint('r1', 0, p)
+      if (steps) {
+        await repo.saveStepChange('r1', null, [
+          runStep(0, 'warmup', 0, 10),
+          runStep(1, 'run', 10, 40),
+          runStep(2, 'cooldown', 40, 50),
+        ])
+      }
+      useRunStore().useRepository(repo)
+      const wrapper = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
+      await flushPromises()
+      return wrapper
+    }
+    const picker = (wrapper: ReturnType<typeof mount>) =>
+      wrapper.find('[aria-label="Part of the run"]')
+    const pick = (wrapper: ReturnType<typeof mount>, label: string) =>
+      picker(wrapper)
+        .findAll('button')
+        .find((b) => b.text() === label)!
+        .trigger('click')
+
+    it('offers the parts, full record first, with the route coloured by part and a legend', async () => {
+      const wrapper = await openSession()
+      expect(
+        picker(wrapper)
+          .findAll('button')
+          .map((b) => b.text()),
+      ).toEqual(['Full', 'Session', 'Main work'])
+      expect(picker(wrapper).find('[aria-pressed="true"]').text()).toBe('Full')
+      expect(wrapper.find('.map-stub').attributes('data-stretches')).toBe('edge,main,edge,rest')
+      expect(wrapper.find('.legend').text()).toBe('Warm-up/cool-downMain workRest')
+      expect(wrapper.text()).toContain('01:58') // the full record's time
+    })
+
+    it('shows the picked part in the stats, splits and map', async () => {
+      const wrapper = await openSession()
+      await pick(wrapper, 'Main work')
+      expect(wrapper.find('.stats').text()).toContain('01:00') // fixes 10 to 40
+      expect(wrapper.find('.stats').text()).toContain('0.33')
+      expect(wrapper.find('.map-stub').attributes('data-part')).toBe('main')
+      expect(wrapper.find('.splits').text()).toContain('0.33 km')
+    })
+
+    it('exports the picked part, named after it; the full record as before', async () => {
+      const wrapper = await openSession()
+      await button(wrapper, 'Export GPX')!.trigger('click')
+      await flushPromises()
+      expect(share.shareGpx.mock.calls[0]![0]).toMatch(/^run-\d{4}-\d{2}-\d{2}-\d{4}\.gpx$/)
+
+      await pick(wrapper, 'Session')
+      const exportButton = wrapper.find('.actions button')
+      expect(exportButton.text()).toMatch(/^Export GPX\s+Session$/)
+      await exportButton.trigger('click')
+      await flushPromises()
+      const [fileName, xml] = share.shareGpx.mock.calls[1]!
+      expect(fileName).toMatch(/-session\.gpx$/)
+      expect(xml).toContain('(Session)</name>')
+      expect(xml.match(/<trkpt /g)).toHaveLength(51)
+    })
+
+    it('shows no picker or legend for a run without steps', async () => {
+      const wrapper = await openSession(false)
+      expect(picker(wrapper).exists()).toBe(false)
+      expect(wrapper.find('.legend').exists()).toBe(false)
+      expect(wrapper.find('.map-stub').attributes('data-stretches')).toBe('')
+    })
   })
 
   it('asks before deleting, then deletes the run and goes to History', async () => {
