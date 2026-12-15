@@ -6,6 +6,7 @@ import type { Shape } from '@/lib/runShape'
 import { followedProgramId } from '@/lib/settings'
 import {
   nextSession,
+  sessionPlaces,
   sessionTitle,
   type ProgramSession,
   type ProgramSummary,
@@ -22,7 +23,7 @@ import { useTrainingStore } from '@/stores/training'
  */
 export interface PickerSuggestion {
   sessionId: string
-  /** Why it is suggested, e.g. "Next · Close" */
+  /** Why it is suggested, e.g. "Next" */
   mark: string
   shape: Shape | null
 }
@@ -75,6 +76,9 @@ const choices = computed(() =>
     .sort((a, b) => a.week - b.week || a.position - b.position)
     .filter((s) => s.type !== 'rest'),
 )
+
+/** "W3 S2" for every session, as on the heatmap */
+const places = computed(() => sessionPlaces(sessions.value))
 
 /** The suggestions whose session is in the list */
 const suggested = computed(() =>
@@ -192,7 +196,7 @@ function pick(id: string) {
               :disabled="busy"
               @click="pick(s.sessionId)"
             >
-              <span class="choice__week">W{{ s.session.week }}</span>
+              <span class="choice__week">{{ places.get(s.sessionId) }}</span>
               <span class="choice__title">{{
                 sessionTitle(s.session, choiceSteps.get(s.sessionId) ?? [])
               }}</span>
@@ -212,7 +216,7 @@ function pick(id: string) {
             :disabled="busy"
             @click="pick(s.id)"
           >
-            <span class="choice__week">W{{ s.week }}</span>
+            <span class="choice__week">{{ places.get(s.id) }}</span>
             <span class="choice__title">{{ sessionTitle(s, choiceSteps.get(s.id) ?? []) }}</span>
             <span v-if="s.id === nextId" class="choice__mark choice__mark--next">Next</span>
             <span v-else-if="doneIds.has(s.id)" class="choice__done" aria-label="Done">✓</span>
@@ -296,7 +300,7 @@ function pick(id: string) {
 
 .choice {
   display: grid;
-  grid-template-columns: 3rem 1fr auto;
+  grid-template-columns: 4.25rem 1fr auto;
   align-items: center;
   gap: 0.5rem;
   width: 100%;

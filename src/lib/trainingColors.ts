@@ -6,6 +6,7 @@
  */
 import {
   SESSION_TYPE_LABELS,
+  sessionPlaces,
   type ProgramSession,
   type SessionType,
   type TrainingProgram,
@@ -102,7 +103,7 @@ const bySessionOrder = (a: ProgramSession, b: ProgramSession) =>
 /**
  * The colour and label of every run. A session's colour comes from its rank among its program's
  * sessions that are not rest days (they never get a run, so the ramp is not spent on them),
- * by week, then position; "S<n>" is its rank within its week by the same rule. A run linked to
+ * by week, then position; its label is its place (`sessionPlaces`). A run linked to
  * a rest session anyway gets the middle of the ramp.
  */
 export function runColors(
@@ -112,6 +113,7 @@ export function runColors(
 ): Map<string, RunColor> {
   const families = new Map(programs.map((p) => [p.id, p.colorFamily]))
   const bySession = new Map<string, RunColor>()
+  const places = sessionPlaces(sessions.filter((s) => families.has(s.programId)))
   const ofProgram = new Map<string, ProgramSession[]>()
   for (const s of sessions) {
     if (!families.has(s.programId)) continue
@@ -124,13 +126,11 @@ export function runColors(
     const ordered = [...list].sort(bySessionOrder)
     const coloured = ordered.filter((s) => s.type !== 'rest')
     for (const s of ordered) {
-      const week = ordered.filter((o) => o.week === s.week)
-      const inWeek = s.type === 'rest' ? week : week.filter((o) => o.type !== 'rest')
       const index = coloured.indexOf(s)
       bySession.set(s.id, {
         color: index < 0 ? colorAt(family, 0.5) : sessionColor(family, index, coloured.length),
         programId,
-        label: `W${s.week} S${inWeek.indexOf(s) + 1}`,
+        label: places.get(s.id)!,
         type: s.type,
       })
     }
