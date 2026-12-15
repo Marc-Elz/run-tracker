@@ -9,16 +9,7 @@ import { useBackInterceptor } from '@/composables/useBackButton'
 import { useLeaveScreen } from '@/composables/useLeaveScreen'
 import type { RunRecord } from '@/lib/db/runRepository'
 import { formatClock, formatDistanceKm, formatDuration, formatRunDate } from '@/lib/format'
-import {
-  fitSessions,
-  goodFit,
-  linkRows,
-  suggestions,
-  type Fits,
-  type LinkRow,
-  type LinkSession,
-  type Suggestion,
-} from '@/lib/linkRuns'
+import { linkRows } from '@/lib/linkRuns'
 import {
   clampPeriod,
   inPeriod,
@@ -27,9 +18,10 @@ import {
   samePeriod,
   type Period,
 } from '@/lib/runPeriod'
-import { planShape, runShape, type FitLabel, type Shape } from '@/lib/runShape'
+import { planShape, runShape, type Shape } from '@/lib/runShape'
 import { toSegments } from '@/lib/runSummary'
 import {
+  sessionPlaces,
   sessionTitle,
   type ProgramSession,
   type SessionStep,
@@ -39,9 +31,9 @@ import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
 
 /**
- * Link runs without a session to the sessions of a program (#230). Every run offers the next
- * session in date order and the one whose run/walk pattern fits best; only a good fit is filled
- * in beforehand, and nothing is stored until "Link runs" is tapped.
+ * Link runs without a session to the sessions of a program (#230). Every run shows when it ran
+ * and walked, and offers the next session in date order; any other session can be picked.
+ * Nothing is filled in beforehand, and nothing is stored until "Link runs" is tapped.
  */
 const route = useRoute()
 const router = useRouter()
@@ -49,10 +41,6 @@ const training = useTrainingStore()
 const run = useRunStore()
 const id = computed(() => route.params.id as string)
 
-const FIT_LABELS: Record<FitLabel, string> = { good: 'Good', close: 'Close', weak: 'Weak' }
-/** Pattern suggestions in a row, and in the picker */
-const ROW_PATTERNS = 1
-const PICKER_PATTERNS = 3
 /** Runs whose pattern is read before the screen gets to paint */
 const BATCH = 4
 
@@ -63,19 +51,14 @@ const sessions = shallowRef<ProgramSession[]>([])
 const steps = shallowRef<ReadonlyMap<string, SessionStep[]>>(new Map())
 /** Every finished run, oldest first */
 const finished = shallowRef<RunRecord[]>([])
-/** The pattern of a run and how the sessions fit it; null when it has none, missing while unread */
+/** The pattern of a run; null when it has none, missing while unread */
 const shapes = shallowRef<ReadonlyMap<string, Shape | null>>(new Map())
-const fits = shallowRef<ReadonlyMap<string, Fits | null>>(new Map())
 /** Run id to session id: chosen here, not stored yet */
 const choices = shallowRef<ReadonlyMap<string, string>>(new Map())
-/** Runs the user decided on, so a pattern read later fills nothing in over that */
-const decided = new Set<string>()
 /** Choices the user made and did not store: leaving asks first */
 const unsaved = ref(false)
 
-const linkSessions = computed<LinkSession[]>(() =>
-  sessions.value.map((s) => ({ id: s.id, shape: planShape(steps.value.get(s.id) ?? []) })),
-)
+const sessionIds = computed(() => sessions.value.map((s) => s.id))
 const unlinked = computed(() => finished.value.filter((r) => r.sessionId === null))
 
 // The period is this screen's own: it starts at all runs and leaves History's as it is
@@ -93,7 +76,7 @@ const period = computed(
 const isAll = computed(() => !range.value || !period.value || samePeriod(period.value, range.value))
 
 const runsById = computed(() => new Map(finished.value.map((r) => [r.id, r])))
-const rows = computed(() => linkRows(finished.value, linkSessions.value, choices.value, fits.value))
+const rows = computed(() => linkRows(finished.value, sessionIds.value, choices.value))
 const shownRows = computed(() =>
   rows.value.filter(
     (row) =>
@@ -108,13 +91,11 @@ const links = computed(() =>
 
 /** "W3 S2", numbered within the week as on the heatmap, and the session's name */
 const names = computed(() => {
-  const perWeek = new Map<number, number>()
+  const places = sessionPlaces(sessions.value)
   return new Map(
     sessions.value.map((s) => {
-      const n = (perWeek.get(s.week) ?? 0) + 1
-      perWeek.set(s.week, n)
       const title = sessionTitle(s, steps.value.get(s.id) ?? [])
-      return [s.id, { place: `W${s.week} S${n}`, title }] as const
+      return [s.id, { place: places.get(s.id)!, title }] as const
     }),
   )
 })
@@ -125,17 +106,6 @@ const rowTitle = (runId: string) =>
 function rowDetail(runId: string) {
   const r = runsById.value.get(runId)!
   return `${formatDuration(r.elapsedMs)} · ${formatDistanceKm(r.distanceM)} km`
-}
-
-const rowSuggestions = (row: LinkRow) => suggestions(row, fits.value.get(row.runId), ROW_PATTERNS)
-function suggestionLabel(s: Suggestion): string {
-  if (!s.next) return `Pattern · ${FIT_LABELS[s.fit!].toLowerCase()}`
-  return s.fit === null ? 'Next in order' : `Next · ${FIT_LABELS[s.fit].toLowerCase()} pattern`
-}
-/** How the pattern fits the chosen session, whichever way it was chosen */
-function chosenFit(row: LinkRow): string | null {
-  const own = suggestions({ ...row, next: row.chosen }, fits.value.get(row.runId), 0)[0]
-  return own?.fit ? `${FIT_LABELS[own.fit]} pattern fit` : null
 }
 
 async function load() {
@@ -165,12 +135,11 @@ async function load() {
 let gone = false
 onBeforeUnmount(() => (gone = true))
 
-/** Reads the pattern of every run without a session, oldest first, so good fits fill in in order */
+/** Reads the pattern of every run without a session, oldest first, so the bars fill in in order */
 async function readShapes() {
   const todo = unlinked.value.map((r) => r.id)
   for (let i = 0; i < todo.length; i += BATCH) {
     const read = new Map(shapes.value)
-    const fitted = new Map(fits.value)
     const batch = todo.slice(i, i + BATCH)
     for (const runId of batch) {
       let shape: Shape | null = null
@@ -182,46 +151,31 @@ async function readShapes() {
       }
       if (gone) return
       read.set(runId, shape)
-      fitted.set(runId, shape && fitSessions(shape, linkSessions.value))
     }
     shapes.value = read
-    fits.value = fitted
-    for (const runId of batch) {
-      const row = rows.value.find((r) => r.runId === runId)
-      const good = row && goodFit(row, fitted.get(runId), linkSessions.value)
-      if (good && !decided.has(runId)) setChoice(runId, good)
-    }
     // Let the screen paint between batches
     await new Promise((resolve) => setTimeout(resolve, 0))
   }
 }
 
-function setChoice(runId: string, sessionId: string | null) {
+function choose(runId: string, sessionId: string | null) {
+  if (busy.value) return
+  unsaved.value = true
+  message.value = null
   const next = new Map(choices.value)
   if (sessionId === null) next.delete(runId)
   else next.set(runId, sessionId)
   choices.value = next
 }
 
-function choose(runId: string, sessionId: string | null) {
-  if (busy.value) return
-  decided.add(runId)
-  unsaved.value = true
-  message.value = null
-  setChoice(runId, sessionId)
-}
-
 // The picker, for any session of the program
 const pickingId = ref<string | null>(null)
 const pickingRow = computed(() => rows.value.find((r) => r.runId === pickingId.value) ?? null)
+/** The next in order, with its planned pattern to hold against the run's */
 const pickerSuggestions = computed<PickerSuggestion[]>(() => {
-  const row = pickingRow.value
-  if (!row) return []
-  return suggestions(row, fits.value.get(row.runId), PICKER_PATTERNS).map((s) => ({
-    sessionId: s.sessionId,
-    mark: [s.next ? 'Next' : null, s.fit && FIT_LABELS[s.fit]].filter(Boolean).join(' · '),
-    shape: linkSessions.value.find((l) => l.id === s.sessionId)?.shape ?? null,
-  }))
+  const next = pickingRow.value?.next ?? null
+  if (next === null) return []
+  return [{ sessionId: next, mark: 'Next', shape: planShape(steps.value.get(next) ?? []) }]
 })
 function onPick(sessionId: string | null) {
   if (pickingId.value !== null) choose(pickingId.value, sessionId)
@@ -378,20 +332,18 @@ onMounted(load)
               >
                 <span class="pick__place">✓ {{ names.get(row.chosen)!.place }}</span>
                 <span class="pick__title">{{ names.get(row.chosen)!.title }}</span>
-                <span v-if="chosenFit(row)" class="pick__why">{{ chosenFit(row) }}</span>
               </button>
             </div>
             <div v-else class="run__choice">
               <button
-                v-for="s in rowSuggestions(row)"
-                :key="s.sessionId"
+                v-if="row.next !== null"
                 class="pick"
                 :disabled="busy"
-                @click="choose(row.runId, s.sessionId)"
+                @click="choose(row.runId, row.next)"
               >
-                <span class="pick__why">{{ suggestionLabel(s) }}</span>
-                <span class="pick__place">{{ names.get(s.sessionId)!.place }}</span>
-                <span class="pick__title">{{ names.get(s.sessionId)!.title }}</span>
+                <span class="pick__why">Next in order</span>
+                <span class="pick__place">{{ names.get(row.next)!.place }}</span>
+                <span class="pick__title">{{ names.get(row.next)!.title }}</span>
               </button>
               <button class="pick pick--other" :disabled="busy" @click="pickingId = row.runId">
                 Other session…
@@ -573,7 +525,7 @@ onMounted(load)
   text-align: center;
 }
 
-/* After two suggestions, or none, it gets a row of its own */
+/* Without a next session it gets the row to itself */
 .pick--other:nth-child(odd) {
   grid-column: 1 / -1;
 }

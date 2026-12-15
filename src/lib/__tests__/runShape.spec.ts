@@ -1,15 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TrackPoint } from '@/lib/geo'
 import type { SessionStep } from '@/lib/training'
-import {
-  fitLabel,
-  planShape,
-  runShape,
-  shapeBlocks,
-  shapeFit,
-  shapeLabels,
-  shapeText,
-} from '../runShape'
+import { planShape, runShape, shapeBlocks, shapeLabels, shapeText } from '../runShape'
 
 const RUN = 2.7
 const WALK = 1.4
@@ -131,34 +123,6 @@ describe('planShape', () => {
     expect(planShape([step('run', null, { targetKind: 'distance', targetValue: 1000 })])).toBeNull()
     expect(planShape([step('warmup', 5)])).toBeNull()
     expect(planShape([])).toBeNull()
-  })
-})
-
-describe('shapeFit', () => {
-  const plan = planShape(intervals(4, 3, 3))!
-  const fit = (...parts: [number, number][]) => shapeFit(plan, runShape([track(parts)])!)
-
-  it('fits the session as planned, with or without what comes before and after it', () => {
-    const session = rounds(4, 3, 3)
-    expect(fit(...session)).toBeLessThan(0.05)
-    expect(fit([STAND, 5], ...session, [WALK, 25])).toBeLessThan(0.05)
-    expect(fit([WALK, 5], ...session, [WALK, 5])).toBeLessThan(0.05)
-  })
-
-  it('fits worse with other intervals, fewer rounds or running all the way', () => {
-    expect(fitLabel(fit(...rounds(4, 3, 3)))).toBe('good')
-    expect(fit(...rounds(8, 1, 2))).toBeGreaterThan(0.25)
-    expect(fit(...rounds(2, 3, 3))).toBeGreaterThan(0.25)
-    expect(fitLabel(fit([RUN, 24]))).toBe('weak')
-  })
-
-  it('counts only the running of extra rounds, so the session stays the best fit', () => {
-    const run = runShape([track([[WALK, 5], ...rounds(13, 1, 2)])])!
-    const own = shapeFit(planShape(intervals(10, 1, 2))!, run)
-    expect(own).toBeCloseTo(0.1, 1)
-    for (const other of [intervals(4, 3, 3), intervals(3, 10, 5), [step('walk', 45)]]) {
-      expect(shapeFit(planShape(other)!, run)).toBeGreaterThan(own)
-    }
   })
 })
 

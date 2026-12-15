@@ -94,7 +94,7 @@ async function addRun(id: string, day: number, text: string, sessionId: string |
 
 const SHORT = 'WWRWWRWWRWWWW'
 const FIVE = 'WWRRRRRWWRRRRRWWWW'
-/** Steady running: no session fits it well */
+/** Steady running */
 const STEADY = 'RRRRRRRRRRRRRRRRRRRR'
 
 async function open() {
@@ -159,35 +159,40 @@ describe('Link runs (#230)', () => {
     expect(row(wrapper, 'early').get('[role="img"]').attributes('aria-label')).toBe('run 20 min')
   })
 
-  it('fills in a good fit, and links exactly the chosen runs', async () => {
-    await addRun('1', 0, FIVE)
+  it('fills nothing in, and links exactly the chosen runs', async () => {
+    await addRun('1', 0, SHORT)
     await addRun('2', 2, STEADY)
-    await addRun('3', 4, SHORT)
+    await addRun('3', 4, FIVE)
+    await addRun('4', 6, SHORT)
     const { wrapper } = await open()
-    expect(picks(wrapper, '1')).toEqual(['✓ W1 S2 | Five | Good pattern fit'])
-    expect(picks(wrapper, '3')).toEqual(['✓ W1 S1 | Short | Good pattern fit'])
+    expect(picks(wrapper, '1')).toEqual(['Next in order | W1 S1 | Short', ''])
+    expect(wrapper.get('.footer__btn').text()).toBe('Choose a session to link')
+
+    await row(wrapper, '1').get('.pick').trigger('click')
+    expect(picks(wrapper, '1')).toEqual(['✓ W1 S1 | Short'])
+    await row(wrapper, '3').get('.pick').trigger('click')
+    expect(picks(wrapper, '3')).toEqual(['✓ W1 S2 | Five'])
     // After W1 S2 comes W2 S1, past the rest day
-    expect(picks(wrapper, '2')[0]).toBe('Next in order | W2 S1 | Open')
-    expect(picks(wrapper, '2')[1]).toMatch(/^Pattern · weak \| W1 S2/)
+    expect(picks(wrapper, '4')[0]).toBe('Next in order | W2 S1 | Open')
 
     await click(wrapper, 'Link 2 runs')
     expect(wrapper.get('[role="status"].notice').text()).toBe('Linked 2 runs')
-    expect(rowIds(wrapper)).toEqual(['2'])
+    expect(rowIds(wrapper)).toEqual(['2', '4'])
     expect([await sessionOf('1'), await sessionOf('2'), await sessionOf('3')]).toEqual([
-      s[1],
-      null,
       s[0],
+      null,
+      s[1],
     ])
-    expect(picks(wrapper, '2')[0]).toBe('Next in order | W2 S1 | Open')
+    expect(picks(wrapper, '2')[0]).toBe('Next in order | W1 S2 | Five')
   })
 
   it('moves "next in order" along with a choice, and lets a session be chosen twice', async () => {
     await addRun('1', 0, STEADY)
     await addRun('2', 2, STEADY)
     const { wrapper } = await open()
-    expect(picks(wrapper, '2')[0]).toMatch(/^Next · weak pattern \| W1 S1/)
+    expect(picks(wrapper, '2')[0]).toBe('Next in order | W1 S1 | Short')
     await row(wrapper, '1').get('.pick').trigger('click')
-    expect(picks(wrapper, '1')).toEqual(['✓ W1 S1 | Short | Weak pattern fit'])
+    expect(picks(wrapper, '1')).toEqual(['✓ W1 S1 | Short'])
     expect(picks(wrapper, '2')[0]).toMatch(/W1 S2/)
 
     // The same session again, from the full list
@@ -200,16 +205,18 @@ describe('Link runs (#230)', () => {
     expect(wrapper.text()).toContain('Every run has a session.')
   })
 
-  it('clears a choice that was filled in, from the picker with its suggestions', async () => {
+  it('clears a choice from the picker, which shows the next in order and every place', async () => {
     await addRun('1', 0, SHORT)
     const { wrapper } = await open()
+    await row(wrapper, '1').get('.pick').trigger('click')
     await row(wrapper, '1').get('.pick--chosen').trigger('click')
     await flushPromises()
     expect(wrapper.get('[role="dialog"] h2').text()).toBe('Session for Tue 1 Mar 2022')
-    const marks = wrapper.findAll('.suggestion .choice__mark').map((m) => m.text())
-    expect(marks[0]).toMatch(/Weak|Next|Good/)
-    expect(marks).toContain('Good')
-    expect(wrapper.findAll('.suggestion [role="img"]')).toHaveLength(2)
+    expect(wrapper.findAll('.suggestion .choice__mark').map((m) => m.text())).toEqual(['Next'])
+    // The run's bar and the planned bar of the next session
+    expect(wrapper.findAll('.this-run [role="img"], .suggestion [role="img"]')).toHaveLength(2)
+    const places = wrapper.findAll('.choice:not(.suggestion) .choice__week').map((w) => w.text())
+    expect(places).toEqual(['W1 S1', 'W1 S2', 'W2 S1'])
     await click(wrapper, "Don't link this run")
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
     expect(row(wrapper, '1').find('.pick--chosen').exists()).toBe(false)
@@ -229,11 +236,13 @@ describe('Link runs (#230)', () => {
     await addRun('mar', 0, SHORT)
     await addRun('jun', 100, SHORT)
     const { wrapper } = await open()
+    await row(wrapper, 'mar').get('.pick').trigger('click')
+    await row(wrapper, 'jun').get('.pick').trigger('click')
     expect(wrapper.get('.footer__btn').text()).toBe('Link 2 runs')
     await wrapper.get('[aria-label="Period start"]').setValue(2022 * 12 + 4)
     expect(rowIds(wrapper)).toEqual(['jun'])
     await click(wrapper, 'Link 1 run')
-    expect([await sessionOf('mar'), await sessionOf('jun')]).toEqual([null, s[0]])
+    expect([await sessionOf('mar'), await sessionOf('jun')]).toEqual([null, s[1]])
     expect(rowIds(wrapper)).toEqual(['mar'])
   })
 
@@ -247,6 +256,8 @@ describe('Link runs (#230)', () => {
       return store(runId, sessionId)
     }
     const { wrapper } = await open()
+    await row(wrapper, '1').get('.pick').trigger('click')
+    await row(wrapper, '2').get('.pick').trigger('click')
     await click(wrapper, 'Link 2 runs')
     expect(wrapper.get('[role="alert"]').text()).toBe(
       'Linked 1 of 2 runs. The others are still here; try again.',
@@ -270,7 +281,7 @@ describe('Link runs (#230)', () => {
     expect(await sessionOf('1')).toBeNull()
   })
 
-  it('leaves without asking when only good fits were filled in', async () => {
+  it('leaves without asking when nothing was chosen', async () => {
     await addRun('1', 0, SHORT)
     const { wrapper, router } = await open()
     await click(wrapper, '‹ Back')

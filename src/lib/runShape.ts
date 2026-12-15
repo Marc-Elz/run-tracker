@@ -1,7 +1,7 @@
 /**
- * The shape of a run (#230): when it ran and when it walked, read from the GPS speed, and how well
- * that fits the steps of a session. It suggests a session for a run that has none. Pure, and
- * only a hint: the user confirms every link.
+ * The shape of a run (#230): when it ran and when it walked, read from the GPS speed, and the
+ * same for the steps of a session. Shown as bars, so a run can be told apart by eye when it is
+ * linked to a session. Pure.
  */
 import { distanceMeters, type TrackPoint } from './geo'
 import { acceptedPoints } from './runStats'
@@ -28,10 +28,6 @@ const RUN_START_MPS = 2.6
 const MIN_SPLIT_MPS = 0.45
 /** One even pace counts as running from this speed (about 8:30 min/km) */
 const EVEN_RUN_MPS = 1.95
-
-/** A fit up to this is good, up to the next one close */
-export const GOOD_FIT = 0.1
-export const CLOSE_FIT = 0.25
 
 const mean = (values: readonly number[], fallback: number) =>
   values.length === 0 ? fallback : values.reduce((sum, v) => sum + v, 0) / values.length
@@ -115,34 +111,6 @@ export function planShape(steps: SessionStep[]): Shape | null {
   }
   return shape.length === 0 ? null : shape
 }
-
-/**
- * How far a run is from a plan: the share of the plan that would have to change, 0 for a perfect
- * fit. An edit distance, so a step that ran a little long shifts the rest instead of spoiling it.
- * Before and after the session walking is free and only running counts: that leaves out the
- * warm-up, the cool-down, the walk home, and the walks between extra rounds.
- */
-export function shapeFit(plan: Shape, run: Shape): number {
-  // Running cells up to each point: the cost of what lies before or after the session
-  const ran = [0]
-  for (const cell of run) ran.push(ran[ran.length - 1]! + (cell ? 1 : 0))
-  let row = ran
-  for (let i = 1; i <= plan.length; i++) {
-    const next = [i]
-    for (let j = 1; j <= run.length; j++) {
-      const change = plan[i - 1] === run[j - 1] ? 0 : 1
-      next.push(Math.min(row[j - 1]! + change, row[j]! + 1, next[j - 1]! + 1))
-    }
-    row = next
-  }
-  const total = ran[run.length]!
-  return Math.min(...row.map((cost, j) => cost + total - ran[j]!)) / plan.length
-}
-
-export type FitLabel = 'good' | 'close' | 'weak'
-
-export const fitLabel = (fit: number): FitLabel =>
-  fit <= GOOD_FIT ? 'good' : fit <= CLOSE_FIT ? 'close' : 'weak'
 
 const cellMinutes = (cells: number) => Math.round((cells * CELL_S) / 60)
 
