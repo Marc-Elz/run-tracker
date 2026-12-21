@@ -1,5 +1,5 @@
 // Browser smoke test of the flows that only need a browser: tab bar, a run with the dev GPS
-// simulator, the run summary with its map, History, GPX download, training programs, backup and restore, GPX import, Settings. Starts the dev server itself, no setup beyond
+// simulator, the run summary with its map, History, GPX download, training programs, backup and restore, test runs, GPX import, Settings. Starts the dev server itself, no setup beyond
 // `npx playwright install chromium`. Not part of the pre-PR checks; run it when a change touches these flows.
 // Usage: npm run test:browser   (SHOTS=<dir> saves screenshots of Settings, the training screens and the finished run)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -395,6 +395,36 @@ try {
   await page.locator('nav a', { hasText: 'History' }).click()
   await page.waitForSelector('.history .row')
   check('History lists the restored run', (await page.locator('.history .row').count()) === 1)
+
+  // Mark it as a test run (#249): out of History and the map until the filter includes it, then back to a real run
+  const shot = async (name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`) }))
+  await page.locator('.history .row').click()
+  await page.getByRole('button', { name: 'Mark as test run' }).click()
+  await page.locator('.title .test-tag').waitFor()
+  await page.getByRole('button', { name: 'Not a test run' }).scrollIntoViewIfNeeded()
+  await shot('test-run-summary')
+  await page.getByRole('button', { name: '‹ Back' }).click()
+  await page.getByText('Only test runs here').waitFor()
+  check('History leaves out a test run', (await page.locator('.history .row').count()) === 0)
+  check('totals leave out a test run', (await page.locator('.stats__detail').allInnerTexts()).every((t) => t.includes('0 runs')))
+  await page.locator('.map-link').click()
+  await page.locator('.nomatch', { hasText: 'Only test runs here' }).waitFor()
+  check('the routes map leaves out a test run', (await page.locator('.count').innerText()).trim() === '0 runs')
+  await page.getByRole('button', { name: '‹ Back' }).click()
+  await page.locator('.history .tool').click()
+  await shot('test-run-filter-closed')
+  await page.locator('.tests-line').click()
+  await page.locator('.option', { hasText: 'Include' }).click()
+  await shot('test-run-filter-open')
+  await page.locator('.sheet .btn--primary').click()
+  check('the filter shows the test run again, marked in words', (await page.locator('.history .row .test-tag').innerText()) === 'Test run')
+  await shot('test-run-history')
+  await page.locator('.history .row').click()
+  await page.getByRole('button', { name: 'Not a test run' }).click()
+  await page.getByRole('button', { name: 'Mark as test run' }).waitFor()
+  await page.getByRole('button', { name: '‹ Back' }).click()
+  await page.getByRole('button', { name: 'Remove filter Include test runs' }).click()
+  check('an unmarked run is back in History', (await page.locator('.history .row').count()) === 1)
 
   // Run a session (#40): follow the program, start its next session, then see it ticked off
   await page.locator('nav a', { hasText: 'Run' }).click()

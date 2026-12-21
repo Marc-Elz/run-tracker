@@ -31,6 +31,8 @@ const props = defineProps<{
   /** The run's totals, to set against the plan */
   elapsedMs: number
   distanceM: number
+  /** A test run (#249) never makes its session done */
+  test: boolean
 }>()
 const emit = defineEmits<{ linked: [sessionId: string | null] }>()
 
@@ -127,8 +129,9 @@ const fmt = (c: PlanComparison, value: number) =>
       </ul>
       <p v-if="verdict?.offPlan" class="off-plan">
         Off plan: {{ verdict.offSteps }} of {{ verdict.runSteps }} run steps were slower than
-        planned or cut short. Still counts as done.
+        planned or cut short.<template v-if="!test"> Still counts as done.</template>
       </p>
+      <p v-if="test" class="session__hint">Test run: does not count for this session.</p>
       <p v-if="comparison.length === 0" class="session__hint">
         This session has no planned total to compare with.
       </p>

@@ -148,6 +148,28 @@ describe('buildBackup and parseBackup', () => {
     expect(parseBackup(unknown).runs[0]!.run).not.toHaveProperty('source')
   })
 
+  it('keeps the test run mark, and writes nothing for a real run (#249)', () => {
+    const test = { run: run('a', { test: true }), points: [], steps: [], pauses: [] }
+    const real = { run: run('b'), points: [], steps: [], pauses: [] }
+    const text = buildBackup([test, real], [], 0)
+    expect(parseBackup(text).runs).toEqual([test, real])
+    expect(text.match(/"test"/g)).toHaveLength(1)
+
+    // An older file has no mark, and anything but true reads as a real run
+    const odd = JSON.stringify({
+      format: 'run-tracker-backup',
+      version: 2,
+      exportedAt: 0,
+      runs: [{ run: { ...run('c'), test: 'yes' }, points: [] }],
+      programs: [],
+    })
+    expect(parseBackup(odd).runs[0]!.run).not.toHaveProperty('test')
+  })
+
+  it('changes the backup key when a run is marked as a test run (#249)', () => {
+    expect(backupKey(0, [run('a')], [])).not.toBe(backupKey(0, [run('a', { test: true })], []))
+  })
+
   it('changes the backup key when a run gets or loses its session', () => {
     expect(backupKey(0, [run('a')], [])).not.toBe(backupKey(0, [run('a', { sessionId: 's1' })], []))
   })

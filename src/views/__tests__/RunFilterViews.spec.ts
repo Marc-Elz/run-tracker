@@ -221,3 +221,96 @@ describe('History run filter (#248)', () => {
     expect(w.find('.map-link').text()).toBe('Map of all routes')
   })
 })
+
+describe('test runs in History and on the routes map (#249)', () => {
+  beforeEach(async () => {
+    setActivePinia(createPinia())
+    setRunPeriodDefault('all')
+    await setup()
+    await useRunStore().setTestRun('free', true)
+  })
+
+  const openTests = async (w: VueWrapper) => {
+    await w.find('.tool').trigger('click')
+    await w.find('.tests-line').trigger('click')
+  }
+  const choose = (w: VueWrapper, name: string) =>
+    w
+      .findAll('.option')
+      .find((o) => o.find('.option__name').text() === name)!
+      .trigger('click')
+
+  it('leaves them out of the list, the totals, the records and the filter counts', async () => {
+    const w = await mountHistory()
+    expect(ids(w)).toEqual(['long', 'easy'])
+    expect(cards(w)).toEqual(['4.00 km', '4.00 km', '6.00 km'])
+    expect(w.find('.chips').exists()).toBe(false)
+    expect(w.find('.test-tag').exists()).toBe(false)
+
+    await w.find('.tool').trigger('click')
+    expect(w.find('.tests-line').text()).toBe('1 test run hidden · Change')
+    expect(w.findAll('.option__name').map((o) => o.text())).not.toContain('No program')
+    expect(w.find('.sheet .btn--primary').text()).toBe('Done · 2 runs')
+  })
+
+  it('shows them with a label on Include, without counting them in this week and month', async () => {
+    const w = await mountHistory()
+    await openTests(w)
+    await choose(w, 'Include')
+    expect(ids(w)).toEqual(['long', 'free', 'easy'])
+    expect(cards(w)).toEqual(['4.00 km', '4.00 km', '9.00 km'])
+    expect(w.findAll('.row').map((r) => r.find('.test-tag').exists())).toEqual([false, true, false])
+    expect(chips(w)).toEqual(['Include test runs'])
+
+    await w.find('.chip').trigger('click')
+    expect(ids(w)).toEqual(['long', 'easy'])
+  })
+
+  it('shows only them on Only, combined with the program filter, until cleared', async () => {
+    const w = await mountHistory()
+    await openTests(w)
+    await choose(w, 'Only')
+    expect(ids(w)).toEqual(['free'])
+    useRunFilterStore().toggleProgram(useRunFilterStore().hasProgram(null) ? null : 'other')
+    await flushPromises()
+    expect(ids(w)).toEqual([])
+    await w.find('.empty .btn').trigger('click')
+    expect(useRunFilterStore().tests).toBe('hide')
+    expect(ids(w)).toEqual(['long', 'easy'])
+  })
+
+  it('says so when there are only test runs, and shows them in one tap', async () => {
+    await useRunStore().setTestRun('long', true)
+    await useRunStore().setTestRun('easy', true)
+    const w = await mountHistory()
+    expect(w.find('.empty').text()).toContain('Only test runs here')
+    await w.find('.empty .btn').trigger('click')
+    expect(ids(w)).toEqual(['long', 'free', 'easy'])
+  })
+
+  it('keeps them hidden when programs cannot be read', async () => {
+    useTrainingStore().useRepository(unavailableTrainingRepository(new Error('no db')))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const w = await mountHistory()
+    expect(ids(w)).toEqual(['long', 'easy'])
+  })
+
+  it('has no test runs line when there are none', async () => {
+    await useRunStore().setTestRun('free', false)
+    const w = await mountHistory()
+    await w.find('.tool').trigger('click')
+    expect(w.find('.tests-line').exists()).toBe(false)
+  })
+
+  it('leaves them off the routes map, and labels one that is shown', async () => {
+    const w = await mountHeatmap()
+    expect(w.find('.map-stub').text()).toBe('easy,long')
+    expect(w.find('.count').text()).toBe('2 runs')
+    await openTests(w)
+    await choose(w, 'Only')
+    expect(w.find('.map-stub').text()).toBe('free')
+    w.findComponent(RoutesMap).vm.$emit('tap', ['free'])
+    await flushPromises()
+    expect(w.find('.card .test-tag').exists()).toBe(true)
+  })
+})

@@ -22,6 +22,17 @@ const chips = computed(() => [
     label: SESSION_TYPE_LABELS[type],
     remove: () => store.toggleType(type),
   })),
+  ...(store.tests === 'hide'
+    ? []
+    : [
+        {
+          key: 'tests',
+          label: store.tests === 'only' ? 'Only test runs' : 'Include test runs',
+          remove: () => {
+            store.tests = 'hide'
+          },
+        },
+      ]),
 ])
 // The folded line names the picks only: the Filter button already counts them
 const summary = computed(() => chips.value.map((c) => c.label).join(', '))
