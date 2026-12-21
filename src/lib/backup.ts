@@ -38,6 +38,8 @@ import { isColorFamily } from '@/lib/trainingColors'
  * those, and a missing or unknown one reads as a recorded run. Older apps ignore it.
  * A run's `test` (#249) is true for a run marked as a test run; it is written only for those, and
  * anything else reads as a real run. Older apps ignore it.
+ * A run's `activity` (#258) is 'ride' for a run marked as a bike ride; it is written only for
+ * those, and a missing or unknown one reads as a run. Older apps ignore it.
  * Version 1 is the same without `programs`, and is
  * still read. The sync to the
  * home server (#24) builds on this format, so a change that old files cannot satisfy needs a new
@@ -75,7 +77,8 @@ const localDay = (now: number) => {
 
 /**
  * Changes whenever a backup of these runs and programs would differ: a run added, deleted,
- * renamed, linked or marked as a test run, a program added, deleted or changed anywhere inside (its `updatedAt` moves on every
+ * renamed, linked, marked as a test run or given another activity, a program added, deleted or
+ * changed anywhere inside (its `updatedAt` moves on every
  * write), or a new day. Saved runs do not otherwise change, so an equal key means the same file
  * content. The time of day is left out (it is in the file name), so a file built a few minutes
  * ago is still used again.
@@ -83,7 +86,16 @@ const localDay = (now: number) => {
 export const backupKey = (now: number, runs: RunRecord[], programs: TrainingProgram[]) =>
   JSON.stringify([
     localDay(now),
-    runs.map((r) => [r.id, r.name, r.finishedAt, r.distanceM, r.movingMs, r.sessionId, r.test]),
+    runs.map((r) => [
+      r.id,
+      r.name,
+      r.finishedAt,
+      r.distanceM,
+      r.movingMs,
+      r.sessionId,
+      r.test,
+      r.activity,
+    ]),
     programs.map((p) => [p.id, p.updatedAt]),
   ])
 
@@ -170,7 +182,7 @@ function toPoint(raw: unknown): StoredPoint | null {
 function toRun(raw: unknown): RunRecord | null {
   if (!isObject(raw)) return null
   const { id, name, startedAt, finishedAt, elapsedMs, segment, movingMs, distanceM } = raw
-  const { sessionId, recordingLostAt, source, test } = raw
+  const { sessionId, recordingLostAt, source, test, activity } = raw
   if (typeof id !== 'string' || id === '') return null
   if (sessionId !== undefined && sessionId !== null && !isId(sessionId)) return null
   if (recordingLostAt !== undefined && recordingLostAt !== null && !isNumber(recordingLostAt))
@@ -195,6 +207,7 @@ function toRun(raw: unknown): RunRecord | null {
     recordingLostAt: isNumber(recordingLostAt) ? recordingLostAt : null,
     ...(source === 'gpx' ? { source } : {}),
     ...(test === true ? { test } : {}),
+    ...(activity === 'ride' ? { activity } : {}),
   }
 }
 

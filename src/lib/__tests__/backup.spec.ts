@@ -170,6 +170,18 @@ describe('buildBackup and parseBackup', () => {
     expect(backupKey(0, [run('a')], [])).not.toBe(backupKey(0, [run('a', { test: true })], []))
   })
 
+  it('keeps a bike ride marked, and writes nothing for a run (#258)', () => {
+    const ride = { run: run('a', { activity: 'ride' }), points: [], steps: [], pauses: [] }
+    const plain = { run: run('b'), points: [], steps: [], pauses: [] }
+    const text = buildBackup([ride, plain], [], 0)
+    expect(parseBackup(text).runs).toEqual([ride, plain])
+    expect(text.match(/"activity"/g)).toHaveLength(1)
+    // An unknown activity reads as a run
+    const unknown = parseBackup(text.replace('"ride"', '"swim"'))
+    expect(unknown.runs[0]!.run).not.toHaveProperty('activity')
+    expect(backupKey(0, [ride.run], [])).not.toBe(backupKey(0, [run('a')], []))
+  })
+
   it('changes the backup key when a run gets or loses its session', () => {
     expect(backupKey(0, [run('a')], [])).not.toBe(backupKey(0, [run('a', { sessionId: 's1' })], []))
   })

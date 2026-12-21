@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivityIcon from '@/components/ActivityIcon.vue'
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLeaveScreen } from '@/composables/useLeaveScreen'
@@ -142,9 +143,10 @@ onMounted(load)
           <li v-for="r in runs" :key="r.id">
             <RouterLink class="row" :to="{ name: 'run-summary', params: { id: r.id } }">
               <span class="row__main">
-                <span class="row__title"
-                  >{{ formatRunDate(r.startedAt) }} <TestRunTag v-if="r.test"
-                /></span>
+                <span class="row__title">
+                  <ActivityIcon v-if="r.activity === 'ride'" activity="ride" label="Bike ride" />
+                  {{ formatRunDate(r.startedAt) }} <TestRunTag v-if="r.test" />
+                </span>
                 <span class="row__detail">
                   {{ formatDistanceKm(r.distanceM) }} km · {{ formatDuration(r.elapsedMs) }}
                 </span>

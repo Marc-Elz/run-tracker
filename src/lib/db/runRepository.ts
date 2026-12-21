@@ -33,7 +33,12 @@ export interface RunRecord {
   source?: RunSource
   /** Marked as a test run (#249), so it never counts as training; absent on a real run */
   test?: true
+  /** 'ride' when marked as a bike ride (#258), absent on a run */
+  activity?: Exclude<Activity, 'run'>
 }
+
+/** What a saved run can be marked as (#258) */
+export type Activity = 'run' | 'ride'
 
 /** The only source besides recording in the app; a recorded run has no `source` */
 export type RunSource = 'gpx'
@@ -54,6 +59,8 @@ export interface RunRepository {
   renameRun(id: string, name: string | null): Promise<void>
   /** Marks the run as a test run (#249), or as a real one; throws when the run does not exist */
   setTestRun(id: string, test: boolean): Promise<void>
+  /** Marks the run as a run or a bike ride (#258); throws when the run does not exist */
+  setActivity(id: string, activity: Activity): Promise<void>
   /** Deletes the run, its points, its steps and its pauses */
   deleteRun(id: string): Promise<void>
   /** Runs that never got to Stop, newest first */
@@ -122,6 +129,7 @@ export function serialized(repo: RunRepository, enqueue: Queue = createQueue()):
     addPoint: (runId, segment, point) => enqueue(() => repo.addPoint(runId, segment, point)),
     renameRun: (id, name) => enqueue(() => repo.renameRun(id, name)),
     setTestRun: (id, test) => enqueue(() => repo.setTestRun(id, test)),
+    setActivity: (id, activity) => enqueue(() => repo.setActivity(id, activity)),
     deleteRun: (id) => enqueue(() => repo.deleteRun(id)),
     findUnfinished: () => enqueue(() => repo.findUnfinished()),
     getRun: (id) => enqueue(() => repo.getRun(id)),
@@ -153,6 +161,7 @@ export function unavailableRunRepository(cause: unknown): RunRepository {
     addPoint: fail,
     renameRun: fail,
     setTestRun: fail,
+    setActivity: fail,
     deleteRun: fail,
     findUnfinished: fail,
     getRun: fail,
