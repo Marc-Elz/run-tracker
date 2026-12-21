@@ -6,6 +6,7 @@
  */
 import {
   SESSION_TYPE_LABELS,
+  sessionPlaces,
   type ProgramSession,
   type SessionType,
   type TrainingProgram,
@@ -76,6 +77,10 @@ export const sessionColor = (family: ColorFamily, index: number, count: number) 
 export const familyRamp = (family: ColorFamily): string[] =>
   [0, 0.5, 1].map((t) => colorAt(family, t))
 
+/** The whole family as a CSS gradient, light to dark */
+export const familyGradient = (family: ColorFamily) =>
+  `linear-gradient(90deg, ${familyRamp(family).join(', ')})`
+
 export interface RunColor {
   color: string
   /** Null: no program (no session, or its session or program is gone) */
@@ -92,13 +97,19 @@ export const NO_PROGRAM: RunColor = {
   type: null,
 }
 
+/** "W2 S1 · Long": where a run sits in its program and its kind; null without a program (#181) */
+export const placeAndType = ({ label, type }: RunColor): string | null =>
+  label === null
+    ? null
+    : [label, type && SESSION_TYPE_LABELS[type]].filter((part) => part !== null).join(' · ')
+
 const bySessionOrder = (a: ProgramSession, b: ProgramSession) =>
   a.week - b.week || a.position - b.position
 
 /**
  * The colour and label of every run. A session's colour comes from its rank among its program's
  * sessions that are not rest days (they never get a run, so the ramp is not spent on them),
- * by week, then position; "S<n>" is its rank within its week by the same rule. A run linked to
+ * by week, then position; its label is its place (`sessionPlaces`). A run linked to
  * a rest session anyway gets the middle of the ramp.
  */
 export function runColors(
@@ -108,6 +119,7 @@ export function runColors(
 ): Map<string, RunColor> {
   const families = new Map(programs.map((p) => [p.id, p.colorFamily]))
   const bySession = new Map<string, RunColor>()
+  const places = sessionPlaces(sessions.filter((s) => families.has(s.programId)))
   const ofProgram = new Map<string, ProgramSession[]>()
   for (const s of sessions) {
     if (!families.has(s.programId)) continue
@@ -120,13 +132,11 @@ export function runColors(
     const ordered = [...list].sort(bySessionOrder)
     const coloured = ordered.filter((s) => s.type !== 'rest')
     for (const s of ordered) {
-      const week = ordered.filter((o) => o.week === s.week)
-      const inWeek = s.type === 'rest' ? week : week.filter((o) => o.type !== 'rest')
       const index = coloured.indexOf(s)
       bySession.set(s.id, {
         color: index < 0 ? colorAt(family, 0.5) : sessionColor(family, index, coloured.length),
         programId,
-        label: `W${s.week} S${inWeek.indexOf(s) + 1}`,
+        label: places.get(s.id)!,
         type: s.type,
       })
     }
@@ -135,7 +145,7 @@ export function runColors(
 }
 
 /**
- * The heatmap filter: programs (null is "No program") and session types. Within a list any
+ * The run filter of the heatmap and History: programs (null is "No program") and session types. Within a list any
  * match counts, and the two lists combine: programs [a, b] with types [long] keeps the long
  * runs of a and b. An empty list leaves that side open, so the empty filter keeps every run.
  */
@@ -168,7 +178,7 @@ export const filterRuns = (
 ) => runIds.filter((id) => matchesFilter(colors.get(id) ?? NO_PROGRAM, filter))
 
 export interface FilterOptions {
-  /** Programs with runs on the map, with their run count, in the order given */
+  /** Programs with runs, with their run count, in the order given */
   programs: { id: string; name: string; family: ColorFamily; count: number }[]
   /** Session types with runs, in the app's type order */
   types: { type: SessionType; label: string; count: number }[]

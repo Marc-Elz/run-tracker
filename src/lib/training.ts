@@ -111,6 +111,35 @@ export interface ProgramBundle {
   skipped?: string[]
 }
 
+const COPY_SUFFIX = ' (copy)'
+
+/**
+ * A copy of a program with its sessions and steps under new ids (#253), named "<name> (copy)".
+ * Progress stays behind: no runs, skips or start date. Without a colour family, so storing it
+ * picks the least-used one.
+ */
+export function copyProgram(
+  { program, sessions, steps }: ProgramBundle,
+  now: number,
+  newId: () => string = () => crypto.randomUUID(),
+): ProgramBundle {
+  const programId = newId()
+  const sessionIds = new Map(sessions.map((s) => [s.id, newId()]))
+  return {
+    program: {
+      ...program,
+      id: programId,
+      name: program.name.slice(0, MAX_NAME_LENGTH - COPY_SUFFIX.length).trimEnd() + COPY_SUFFIX,
+      startDate: null,
+      colorFamily: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+    sessions: sessions.map((s) => ({ ...s, id: sessionIds.get(s.id)!, programId })),
+    steps: steps.map((s) => ({ ...s, id: newId(), sessionId: sessionIds.get(s.sessionId)! })),
+  }
+}
+
 /** What the user edits; ids and times are set by the store */
 export interface ProgramInput {
   name: string
@@ -486,6 +515,29 @@ export function autoTitle(type: SessionType, steps: SessionStep[]): string {
 /** The session's own title, or else the name made from its steps */
 export const sessionTitle = (session: ProgramSession, steps: SessionStep[]): string =>
   session.title.trim() || autoTitle(session.type, steps)
+
+/**
+ * Where each session sits in its program: "W3 S2", the second session of week 3. Sessions are
+ * numbered within their week, as on the heatmap: the others skip rest days, and a rest day
+ * (only reached when a run was linked to one anyway) counts every session before it. `sessions` may
+ * hold several programs; each is numbered on its own.
+ */
+export function sessionPlaces(sessions: readonly ProgramSession[]): Map<string, string> {
+  const ordered = [...sessions].sort(
+    (a, b) => a.programId.localeCompare(b.programId) || a.week - b.week || a.position - b.position,
+  )
+  const all = new Map<string, number>()
+  const runnable = new Map<string, number>()
+  const places = new Map<string, string>()
+  for (const s of ordered) {
+    const week = `${s.programId} ${s.week}`
+    all.set(week, (all.get(week) ?? 0) + 1)
+    if (s.type !== 'rest') runnable.set(week, (runnable.get(week) ?? 0) + 1)
+    const n = s.type === 'rest' ? all.get(week)! : runnable.get(week)!
+    places.set(s.id, `W${s.week} S${n}`)
+  }
+  return places
+}
 
 /** What a new step starts with in the step editor (#143) */
 export interface StepDefaults {

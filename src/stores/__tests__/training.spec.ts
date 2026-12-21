@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { TrainingError, type SessionStep } from '@/lib/training'
+import { MAX_NAME_LENGTH, TrainingError, type SessionStep } from '@/lib/training'
 import { unavailableTrainingRepository } from '@/lib/db/trainingRepository'
 import { followedProgramId, setFollowedProgram } from '@/lib/settings'
 import { useTrainingStore } from '../training'
@@ -55,6 +55,119 @@ describe('training store', () => {
     expect(followedProgramId.value).toBe(a)
     await training.deleteProgram(a)
     expect(followedProgramId.value).toBeNull()
+  })
+
+  describe('duplicating a program (#253)', () => {
+    const step = (id: string, over: Partial<SessionStep> = {}): SessionStep => ({
+      id,
+      sessionId: '',
+      position: 0,
+      kind: 'run',
+      targetKind: 'duration',
+      targetValue: 60,
+      paceMin: null,
+      paceMax: null,
+      repetitions: null,
+      span: null,
+      ...over,
+    })
+    const repeat = { targetKind: 'none', targetValue: null, repetitions: 4, span: 2 } as const
+
+    /** Two weeks, the first session with a repeat, the second one skipped */
+    async function original() {
+      const training = useTrainingStore()
+      const id = await training.createProgram(
+        { name: 'Half', goal: 'Sub 2:00', weeks: 3, startDate: '2026-01-05' },
+        2,
+      )
+      const a = await training.saveSession(id, { ...easy(1, 'A'), notes: 'Slow' })
+      const b = await training.saveSession(id, easy(1, 'B'))
+      await training.saveSession(id, easy(2, 'C'))
+      await training.replaceSteps(a, [
+        step('warm', { kind: 'warmup', targetValue: 300 }),
+        step('rep', { kind: 'repeat', ...repeat }),
+        step('run', { paceMin: 300, paceMax: 330 }),
+        step('walk', { kind: 'walk', targetKind: 'distance', targetValue: 100 }),
+      ])
+      await training.replaceSteps(b, [step('only')])
+      await training.setSkipped(b, true)
+      return { training, id }
+    }
+
+    /** A program's sessions and steps without the ids, to compare two programs */
+    async function content(training: ReturnType<typeof useTrainingStore>, id: string) {
+      const sessions = await training.listSessions(id)
+      const steps = await training.loadProgramSteps(id)
+      return sessions.map(({ week, position, type, title, notes, id: sid }) => ({
+        week,
+        position,
+        type,
+        title,
+        notes,
+        steps: (steps.get(sid) ?? []).map((s) => ({
+          ...s,
+          id: '',
+          sessionId: '',
+        })),
+      }))
+    }
+
+    async function ids(training: ReturnType<typeof useTrainingStore>, id: string) {
+      const sessions = (await training.listSessions(id)).map((s) => s.id)
+      const steps = [...(await training.loadProgramSteps(id)).values()].flat().map((s) => s.id)
+      return [id, ...sessions, ...steps]
+    }
+
+    it('copies the weeks, sessions and steps under new ids', async () => {
+      const { training, id } = await original()
+      const copy = await training.duplicateProgram(id)
+      expect(await training.getProgram(copy)).toMatchObject({
+        name: 'Half (copy)',
+        goal: 'Sub 2:00',
+        weeks: 3,
+      })
+      expect(await content(training, copy)).toEqual(await content(training, id))
+      expect((await content(training, copy))[0]!.steps).toHaveLength(4)
+      const all = [...(await ids(training, id)), ...(await ids(training, copy))]
+      expect(all).toHaveLength(2 * (1 + 3 + 5))
+      expect(new Set(all).size).toBe(all.length)
+    })
+
+    it('leaves the progress behind: no start date, skips or following, and a colour of its own', async () => {
+      const { training, id } = await original()
+      setFollowedProgram(id)
+      const skipped = await training.skippedSessionIds()
+      const copy = await training.duplicateProgram(id)
+      expect(await training.getProgram(copy)).toMatchObject({ startDate: null, colorFamily: 0 })
+      expect(skipped).toHaveLength(1)
+      expect(await training.skippedSessionIds()).toEqual(skipped)
+      expect(followedProgramId.value).toBe(id)
+    })
+
+    it('keeps a long name within the limit', async () => {
+      const training = useTrainingStore()
+      const id = await training.createProgram({ ...program, name: 'x'.repeat(MAX_NAME_LENGTH) })
+      const { name } = (await training.getProgram(await training.duplicateProgram(id)))!
+      expect(name).toHaveLength(MAX_NAME_LENGTH)
+      expect(name.endsWith('x (copy)')).toBe(true)
+    })
+
+    it('keeps the two programs apart when one is changed or deleted', async () => {
+      const { training, id } = await original()
+      const before = await content(training, id)
+      const copy = await training.duplicateProgram(id)
+      const [first] = await training.listSessions(copy)
+      await training.saveSession(copy, easy(1, 'Changed'), first!.id)
+      await training.replaceSteps(first!.id, [])
+      expect(await content(training, id)).toEqual(before)
+      const changed = await content(training, copy)
+      await training.deleteProgram(id)
+      expect(await content(training, copy)).toEqual(changed)
+    })
+
+    it('refuses to copy a program that is gone', async () => {
+      await expect(useTrainingStore().duplicateProgram('gone')).rejects.toThrow(TrainingError)
+    })
   })
 
   it('refuses to save a program that breaks a rule, writing nothing', async () => {

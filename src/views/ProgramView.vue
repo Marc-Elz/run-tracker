@@ -6,6 +6,7 @@ import { useTrainingStore } from '@/stores/training'
 import { useRunStore } from '@/stores/run'
 import { followedProgramId, setFollowedProgram } from '@/lib/settings'
 import type { RunRecord } from '@/lib/db/runRepository'
+import { realRuns } from '@/lib/testRuns'
 import { expandSteps, type RunStep } from '@/lib/stepProgress'
 import { formatDistanceKm } from '@/lib/format'
 import { offPlanSessions, plannedTotals, weekSummary, type PlannedTotals } from '@/lib/planVsDone'
@@ -34,6 +35,7 @@ const state = ref<'loading' | 'ready' | 'missing' | 'error'>('loading')
 const done = ref<ReadonlySet<string>>(new Set())
 // Sessions marked skipped (#102); empty when they could not be read
 const skipped = ref<ReadonlySet<string>>(new Set())
+/** Without test runs (#249): they never count for a session */
 const finishedRuns = ref<RunRecord[]>([])
 // Steps of every session, read at once (#138); empty when they could not be read
 const steps = ref<ReadonlyMap<string, SessionStep[]>>(new Map())
@@ -64,6 +66,26 @@ const following = computed(() => followedProgramId.value === id.value)
 
 function toggleFollow() {
   setFollowedProgram(following.value ? null : id.value)
+}
+
+const duplicating = ref(false)
+const duplicateFailed = ref(false)
+
+/** Copy the program (#253) and open the copy's form, with the copy itself behind it for Back */
+async function duplicate() {
+  if (duplicating.value) return
+  duplicating.value = true
+  duplicateFailed.value = false
+  try {
+    const copyId = await training.duplicateProgram(id.value)
+    await router.replace({ name: 'program', params: { id: copyId } })
+    await router.push({ name: 'program-edit', params: { id: copyId } })
+  } catch (err) {
+    console.warn('[db] could not duplicate program', err)
+    duplicateFailed.value = true
+  } finally {
+    duplicating.value = false
+  }
 }
 
 /** Every week of the program, empty ones included, with its sessions in order */
@@ -129,7 +151,7 @@ async function load() {
     state.value = 'ready'
     // Each of these only adds marks and numbers, so a failure leaves the plain list
     try {
-      finishedRuns.value = await run.listFinished()
+      finishedRuns.value = realRuns(await run.listFinished())
       done.value = new Set(
         finishedRuns.value.flatMap((r) => (r.sessionId === null ? [] : [r.sessionId])),
       )
@@ -240,6 +262,20 @@ onMounted(load)
           + Add session to week {{ w.week }}
         </RouterLink>
       </section>
+
+      <RouterLink
+        v-if="sessions.some((s) => s.type !== 'rest')"
+        class="btn btn--wide link-runs"
+        :to="{ name: 'link-runs', params: { id } }"
+      >
+        Link runs
+      </RouterLink>
+      <button class="btn btn--wide duplicate" :disabled="duplicating" @click="duplicate()">
+        Duplicate program
+      </button>
+      <p v-if="duplicateFailed" class="field-error duplicate-failed" role="alert">
+        Could not duplicate the program
+      </p>
     </template>
   </main>
 </template>
@@ -365,6 +401,14 @@ onMounted(load)
   padding: 0.75rem 1.5rem;
   border-top: 1px solid #2a2f36;
   color: #9aa5b1;
+}
+
+.link-runs {
+  margin-top: 2rem;
+}
+
+.duplicate-failed {
+  margin: 0.5rem 1.5rem 0;
 }
 
 .add {

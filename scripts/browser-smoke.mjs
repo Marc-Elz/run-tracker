@@ -1,5 +1,5 @@
 // Browser smoke test of the flows that only need a browser: tab bar, a run with the dev GPS
-// simulator, the run summary with its map, History, GPX download, training programs, backup and restore, GPX import, Settings. Starts the dev server itself, no setup beyond
+// simulator, the run summary with its map, History, GPX download, training programs, backup and restore, test runs, GPX import, Settings. Starts the dev server itself, no setup beyond
 // `npx playwright install chromium`. Not part of the pre-PR checks; run it when a change touches these flows.
 // Usage: npm run test:browser   (SHOTS=<dir> saves screenshots of Settings, the training screens and the finished run)
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -73,7 +73,7 @@ try {
   await page.goto(url)
   await page.waitForSelector('main.run')
   const tabs = (await page.locator('nav a').allTextContents()).map((t) => t.trim())
-  check('tab bar has Run, History, Training, Settings', tabs.join() === 'Run,History,Training,Settings', tabs.join())
+  check('tab bar has Run, History, Trends, Training, Settings', tabs.join() === 'Run,History,Trends,Training,Settings', tabs.join())
 
   // Settings and History
   await page.locator('nav a', { hasText: 'Settings' }).click()
@@ -396,6 +396,52 @@ try {
   await page.waitForSelector('.history .row')
   check('History lists the restored run', (await page.locator('.history .row').count()) === 1)
 
+  // Trends (#239): the run shows in both graphs, a card can be turned off and on
+  await page.locator('nav a', { hasText: 'Trends' }).click()
+  await page.waitForSelector('.trends .bar--picked')
+  const trends = await page.locator('.trends').innerText()
+  check('Trends counts the week of the run', trends.includes('1-week streak') && trends.includes('1 run'))
+  check('no horizontal scroll on Trends', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
+  if (shots) await page.screenshot({ path: join(shots, 'trends.png') })
+  await page.getByRole('button', { name: 'Choose graphs' }).click()
+  await page.getByRole('button', { name: 'Distance per week or month' }).click()
+  check('a graph can be turned off', (await page.locator('.trends .bar').count()) === 0)
+  await page.getByRole('button', { name: 'Distance per week or month' }).click()
+  check('and on again', (await page.locator('.trends .bar').count()) > 0)
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.locator('nav a', { hasText: 'History' }).click()
+  await page.waitForSelector('.history .row')
+
+  // Mark it as a test run (#249): out of History and the map until the filter includes it, then back to a real run
+  const shot = async (name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`) }))
+  await page.locator('.history .row').click()
+  await page.getByRole('button', { name: 'Test run', exact: true }).click()
+  await page.locator('.title .test-tag').waitFor()
+  await page.getByRole('button', { name: 'Test run', exact: true, pressed: true }).scrollIntoViewIfNeeded()
+  await shot('test-run-summary')
+  await page.getByRole('button', { name: '‹ Back' }).click()
+  await page.getByText('Only test runs here').waitFor()
+  check('History leaves out a test run', (await page.locator('.history .row').count()) === 0)
+  check('totals leave out a test run', (await page.locator('.stats__detail').allInnerTexts()).every((t) => t.includes('0 runs')))
+  await page.locator('.map-link').click()
+  await page.locator('.nomatch', { hasText: 'Only test runs here' }).waitFor()
+  check('the routes map leaves out a test run', (await page.locator('.count').innerText()).trim() === '0 runs')
+  await page.getByRole('button', { name: '‹ Back' }).click()
+  await page.locator('.history .tool').click()
+  await shot('test-run-filter-closed')
+  await page.locator('.tests-line').click()
+  await page.locator('.option', { hasText: 'Include' }).click()
+  await shot('test-run-filter-open')
+  await page.locator('.sheet .btn--primary').click()
+  check('the filter shows the test run again, marked in words', (await page.locator('.history .row .test-tag').innerText()) === 'Test run')
+  await shot('test-run-history')
+  await page.locator('.history .row').click()
+  await page.getByRole('button', { name: 'Test run', exact: true }).click()
+  await page.getByRole('button', { name: 'Test run', exact: true, pressed: false }).waitFor()
+  await page.getByRole('button', { name: '‹ Back' }).click()
+  await page.getByRole('button', { name: 'Remove filter Include test runs' }).click()
+  check('an unmarked run is back in History', (await page.locator('.history .row').count()) === 1)
+
   // Run a session (#40): follow the program, start its next session, then see it ticked off
   await page.locator('nav a', { hasText: 'Run' }).click()
   await page.waitForSelector('main.run')
@@ -497,6 +543,40 @@ try {
   await allTime.click()
   const imported = page.locator('.history .row', { hasText: 'Old run one' })
   check('History tags an imported run', (await imported.innerText()).includes('Imported'), (await imported.innerText()).replace(/\n+/g, ' '))
+
+  // The program and session type filter (#248), shared with the heatmap and cleared by another tab
+  const rows = page.locator('.history .row')
+  const allRows = await rows.count()
+  await page.locator('.history .tool').click()
+  await page.locator('.option', { hasText: 'No program' }).click()
+  await page.locator('.sheet .btn--primary').click()
+  const filteredRows = await rows.count()
+  check('the filter shows a chip', (await page.locator('.history .chip').allInnerTexts()).join().trim() === 'No program')
+  const boxes = [await page.locator('.history .tool').boundingBox(), await page.locator('.history .map-link').boundingBox()]
+  check('Filter and map buttons share a row at 360 px', boxes[0].y === boxes[1].y && Math.abs(boxes[0].width - boxes[1].width) < 1 && boxes[1].x + boxes[1].width <= 360, JSON.stringify(boxes))
+  if (shots) await page.screenshot({ path: join(shots, 'history-filter.png') })
+  // A short window, so this short list scrolls past the point where the period and chips stick
+  await page.setViewportSize({ width: 360, height: 420 })
+  const scrolled = await page.locator('.history').evaluate((el) => (el.scrollTo(0, el.scrollHeight), el.scrollTop))
+  const stuck = { period: (await page.locator('.history .period').boundingBox()).y, chips: (await page.locator('.history .chips').boundingBox()).y }
+  check('the period and the chips stay in view while the list scrolls', scrolled > 150 && stuck.period === 0 && stuck.chips === 100, JSON.stringify({ scrolled, ...stuck }))
+  await page.setViewportSize({ width: 360, height: 740 })
+  await imported.click()
+  await page.waitForSelector('main.summary .stats')
+  await page.goBack()
+  await page.waitForSelector('.history .row')
+  check('the filter is still on after opening a run', (await page.locator('.history .chip').count()) === 1 && (await rows.count()) === filteredRows)
+  await page.locator('.history .map-link').click()
+  await page.waitForSelector('.heatmap .chip')
+  check('the heatmap has the same filter', (await page.locator('.heatmap .chip').innerText()).trim() === 'No program')
+  await page.goBack()
+  await page.waitForSelector('.history .row')
+  await page.locator('nav a', { hasText: 'Training' }).click()
+  await page.waitForSelector('main.page')
+  await page.locator('nav a', { hasText: 'History' }).click()
+  await page.waitForSelector('.history .row')
+  check('another tab clears the filter', (await page.locator('.history .chip').count()) === 0 && (await rows.count()) === allRows)
+
   await imported.click()
   await page.waitForSelector('main.summary .stats')
   check('the run summary tags an imported run', (await page.locator('.title__when').innerText()).includes('Imported'))

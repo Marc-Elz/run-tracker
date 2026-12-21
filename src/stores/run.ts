@@ -13,7 +13,7 @@ import { toSegments } from '@/lib/runSummary'
 import { loadRouteOverviews } from '@/lib/routeOverview'
 import { MAX_RUN_NAME_LENGTH } from '@/lib/format'
 import { applyChange, closeOpenStep, type RunStep, type StepChange } from '@/lib/stepProgress'
-import type { RunRecord, RunRepository, StoredPoint } from '@/lib/db/runRepository'
+import type { Activity, RunRecord, RunRepository, StoredPoint } from '@/lib/db/runRepository'
 import {
   closePause,
   killedPauseEnd,
@@ -30,6 +30,7 @@ import {
   type RunWithSteps,
   type WalkSuggestion,
 } from '@/lib/walkPace'
+import { realRuns } from '@/lib/testRuns'
 import { lostRecordingAt } from '@/lib/lostRecording'
 
 export type RunStatus = 'idle' | 'running' | 'paused' | 'finished'
@@ -334,6 +335,10 @@ export const useRunStore = defineStore('run', () => {
   const listFinished = () => repo.listFinished()
   const loadPoints = (id: string) => repo.loadPoints(id)
   const deleteRun = (id: string) => repo.deleteRun(id)
+  /** Mark a saved run as a test run (#249), or as a real one again */
+  const setTestRun = (id: string, test: boolean) => repo.setTestRun(id, test)
+  /** Mark a saved run as a bike ride (#258), or as a run again */
+  const setActivity = (id: string, activity: Activity) => repo.setActivity(id, activity)
   /** Finished runs with their route for the all-routes map; builds missing overviews first. */
   const loadOverviews = (onProgress?: (done: number, total: number) => void) =>
     loadRouteOverviews(repo, onProgress)
@@ -350,11 +355,12 @@ export const useRunStore = defineStore('run', () => {
   /**
    * Finished runs since `since`, newest first, that hold usable walk steps, for the walk pace
    * suggestion (#153); stops at the most the suggestion uses. Every run's `run_steps` is read,
-   * not only linked runs: a run whose session was deleted still has its steps.
+   * not only linked runs: a run whose session was deleted still has its steps. Test runs (#249)
+   * are left out.
    */
   async function loadRecentWalkRuns(since: number): Promise<RunWithSteps[]> {
     const out: RunWithSteps[] = []
-    for (const r of await repo.listFinished()) {
+    for (const r of realRuns(await repo.listFinished())) {
       if (r.startedAt < since || out.length >= WALK_SUGGESTION_CONFIG.maxRuns) break
       const steps = await repo.loadRunSteps(r.id)
       if (usableWalkSteps(steps).length > 0) out.push({ startedAt: r.startedAt, steps })
@@ -370,6 +376,26 @@ export const useRunStore = defineStore('run', () => {
   const doneSessionIds = () => repo.doneSessionIds()
   /** Link a saved run to a session, or unlink it with null; resolves with the link as stored */
   const linkRun = (id: string, session: string | null) => repo.setRunSession(id, session)
+
+  /**
+   * Link runs to sessions one by one (#230). Resolves with the ids of the runs that got their
+   * session: a write that fails, or a session that is gone, leaves that run as it was.
+   */
+  async function linkRuns(
+    links: readonly { runId: string; sessionId: string }[],
+    onProgress?: (done: number) => void,
+  ): Promise<string[]> {
+    const linked: string[] = []
+    for (const [i, link] of links.entries()) {
+      try {
+        if ((await linkRun(link.runId, link.sessionId)) !== null) linked.push(link.runId)
+      } catch (err) {
+        console.warn('[db] could not link run', link.runId, err)
+      }
+      onProgress?.(i + 1)
+    }
+    return linked
+  }
 
   /** Name a saved run; blank clears the name. Resolves with the name as stored. */
   async function renameRun(id: string, name: string): Promise<string | null> {
@@ -536,6 +562,7 @@ export const useRunStore = defineStore('run', () => {
     finish,
     getRun,
     listFinished,
+    setTestRun,
     loadPoints,
     loadOverviews,
     deleteRun,
@@ -549,7 +576,9 @@ export const useRunStore = defineStore('run', () => {
     applyStepChange,
     doneSessionIds,
     linkRun,
+    linkRuns,
     renameRun,
+    setActivity,
     reset,
     discard,
     recover,

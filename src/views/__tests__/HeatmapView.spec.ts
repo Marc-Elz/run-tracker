@@ -240,7 +240,7 @@ describe('HeatmapView training colours (#209)', () => {
     expect(map(again).attributes('data-mode')).toBe('training')
   })
 
-  it('filters by any programs and any session types, combined, and shows all again next time', async () => {
+  it('filters by any programs and any session types, combined', async () => {
     await setup()
     const training = useTrainingStore()
     const ten = await training.createProgram(
@@ -319,11 +319,11 @@ describe('HeatmapView training colours (#209)', () => {
     await wrapper.find('.chip--summary').trigger('click')
     expect(wrapper.findAll('.chip').map((c) => c.text())).toEqual(['Half', 'Easy'])
 
-    // Open again on the next visit, with no filter
+    // Still filtered on the next visit (#248), with the chips open again
     await wrapper.find('.chips__fold').trigger('click')
     wrapper.unmount()
     const again = await mountView()
-    expect(again.find('.chips').exists()).toBe(false)
+    expect(again.findAll('.chip').map((c) => c.text())).toEqual(['Half', 'Easy'])
   })
 
   it('says so when no run matches, and shows all again in one tap', async () => {

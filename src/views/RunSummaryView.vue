@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ActivityIcon from '@/components/ActivityIcon.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import RouteMap from '@/components/RouteMap.vue'
 import RunPartPicker from '@/components/RunPartPicker.vue'
+import TestRunTag from '@/components/TestRunTag.vue'
 import RunSessionLink from '@/components/RunSessionLink.vue'
 import { useRunStore } from '@/stores/run'
 import {
@@ -32,7 +34,7 @@ import {
   type RunPartKind,
   type RunParts,
 } from '@/lib/runParts'
-import type { RunRecord, StoredPoint } from '@/lib/db/runRepository'
+import type { Activity, RunRecord, StoredPoint } from '@/lib/db/runRepository'
 import { pauseList, type PauseRow } from '@/lib/runPauses'
 import { recordingGap } from '@/lib/lostRecording'
 
@@ -160,6 +162,54 @@ async function onSaveName() {
   }
 }
 
+// A line under the title: the date of a named run, and "Imported" (#228)
+const hasNote = computed(() => Boolean(record.value?.name) || record.value?.source === 'gpx')
+
+// Run or bike ride (#258): a tap on the other icon saves at once
+const ACTIVITIES: { value: Activity; label: string }[] = [
+  { value: 'run', label: 'Running' },
+  { value: 'ride', label: 'Cycling' },
+]
+const savingActivity = ref(false)
+const activityFailed = ref(false)
+
+async function chooseActivity(activity: Activity) {
+  if (savingActivity.value || !record.value || activity === (record.value.activity ?? 'run')) return
+  savingActivity.value = true
+  activityFailed.value = false
+  try {
+    await run.setActivity(id.value, activity)
+    if (activity === 'run') delete record.value.activity
+    else record.value.activity = activity
+  } catch (err) {
+    console.warn('[db] could not change the activity', err)
+    activityFailed.value = true
+  } finally {
+    savingActivity.value = false
+  }
+}
+
+// Test run (#249): saved at once, and undone with the same icon
+const marking = ref(false)
+const markFailed = ref(false)
+
+async function toggleTest() {
+  if (marking.value || !record.value) return
+  marking.value = true
+  markFailed.value = false
+  const test = !record.value.test
+  try {
+    await run.setTestRun(id.value, test)
+    if (test) record.value.test = true
+    else delete record.value.test
+  } catch (err) {
+    console.warn('[db] could not mark the run', err)
+    markFailed.value = true
+  } finally {
+    marking.value = false
+  }
+}
+
 // ‹ and Android back go back to History or the routes map; right after Stop there is nothing
 // useful behind, so to the Run tab. Android back closes the editor or the dialog first.
 const goBack = useLeaveScreen(() => ({ name: 'run' }))
@@ -250,15 +300,51 @@ onMounted(loadRun)
         <p v-if="renameFailed" class="notice" role="alert">Could not save the name.</p>
       </form>
       <div v-else class="title">
-        <h1 class="title__name">{{ runTitle(record) }}</h1>
-        <p v-if="record.name || record.source === 'gpx'" class="title__when">
+        <!-- The test run tag goes next to the date, which is the title of a run without a name -->
+        <div class="title__line">
+          <h1 class="title__name">{{ runTitle(record) }}</h1>
+          <TestRunTag v-if="record.test && !hasNote" />
+        </div>
+        <p v-if="hasNote" class="title__when">
           <template v-if="record.name">
             {{ formatRunDate(record.startedAt) }} · {{ formatClock(record.startedAt) }}
           </template>
           <template v-if="record.name && record.source === 'gpx'"> · </template>
           <template v-if="record.source === 'gpx'">Imported</template>
+          <TestRunTag v-if="record.test" class="title__test" />
         </p>
       </div>
+
+      <div class="marks">
+        <div class="marks__activity" role="group" aria-label="Activity">
+          <button
+            v-for="a in ACTIVITIES"
+            :key="a.value"
+            class="marks__btn"
+            :aria-label="a.label"
+            :aria-pressed="(record.activity ?? 'run') === a.value"
+            :disabled="savingActivity"
+            @click="chooseActivity(a.value)"
+          >
+            <ActivityIcon :activity="a.value" />
+          </button>
+        </div>
+        <button
+          class="marks__btn"
+          aria-label="Test run"
+          :aria-pressed="record.test === true"
+          :disabled="marking"
+          @click="toggleTest()"
+        >
+          <svg class="marks__flask" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              d="M9 3h6M10 3v6L4.8 18.2A1.9 1.9 0 0 0 6.5 21h11a1.9 1.9 0 0 0 1.7-2.8L14 9V3M7.5 14.5h9"
+            />
+          </svg>
+        </button>
+      </div>
+      <p v-if="activityFailed" class="notice" role="alert">Could not change the activity.</p>
+      <p v-if="markFailed" class="notice" role="alert">Could not change the test run mark.</p>
 
       <p v-if="gap" class="notice" role="note">
         <template v-if="gap.to === null">
@@ -323,6 +409,7 @@ onMounted(loadRun)
       <RunSessionLink
         :run-id="record.id"
         :session-id="record.sessionId"
+        :test="record.test === true"
         :elapsed-ms="summary.elapsedMs"
         :distance-m="summary.distanceM"
         @linked="record.sessionId = $event"
@@ -422,6 +509,16 @@ onMounted(loadRun)
   padding: 0.5rem 1.5rem 1rem;
 }
 
+.title__line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.title__line .test-tag {
+  flex: none;
+}
+
 .title__name {
   margin: 0;
   overflow: hidden;
@@ -433,6 +530,54 @@ onMounted(loadRun)
 .title__when {
   margin: 0.25rem 0 0;
   color: #9aa5b1;
+}
+
+.title__test {
+  margin-left: 0.5rem;
+}
+
+/* What the run was, a divider, and the test run mark (#249), which is a separate choice */
+.marks {
+  display: flex;
+  padding: 0 1.5rem 1rem;
+}
+
+.marks__activity {
+  display: flex;
+  gap: 0.5rem;
+  margin-right: 1rem;
+  padding-right: 1rem;
+  border-right: 2px solid #3b4652;
+}
+
+.marks__flask {
+  width: 1.4em;
+  height: 1.4em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.marks__btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 4.5rem;
+  min-height: 3rem;
+  border: 2px solid #3b4652;
+  border-radius: 1rem;
+  background: none;
+  color: #9aa5b1;
+  font-size: 1.3rem;
+}
+
+/* Filled as well as brighter, so the choice doesn't hang on colour alone */
+.marks__btn[aria-pressed='true'] {
+  border-color: #f4f6f8;
+  background: #3b4652;
+  color: #fff;
 }
 
 .rename {

@@ -293,6 +293,54 @@ describe('training screens', () => {
     expect(labels).toContain('Remove from program')
   })
 
+  it.each(['Save', '‹ Cancel'])(
+    'duplicates a program once, opens the copy to rename, and %s lands on the copy (#253)',
+    async (leaveWith) => {
+      const training = useTrainingStore()
+      const id = await training.createProgram(half)
+      await training.saveSession(id, { week: 1, type: 'easy', title: 'Easy', notes: null })
+      const { wrapper, router } = await open(`/training/${id}`, { web: true })
+      const tap = button(wrapper, 'Duplicate program')
+      void tap.trigger('click')
+      await click(tap)
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('program-edit'))
+      await flushPromises()
+
+      const programs = await training.listPrograms()
+      expect(programs).toHaveLength(2)
+      const copy = programs.find((p) => p.id !== id)!
+      expect(router.currentRoute.value.params.id).toBe(copy.id)
+      const name = wrapper.get<HTMLInputElement>('#program-name')
+      expect(name.element.value).toBe('Half marathon (copy)')
+
+      await name.setValue('Half, last year')
+      await click(button(wrapper, leaveWith))
+      await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('program'))
+      await flushPromises()
+      expect(router.currentRoute.value.params.id).toBe(copy.id)
+      expect(wrapper.get('h1').text()).toBe(
+        leaveWith === 'Save' ? 'Half, last year' : 'Half marathon (copy)',
+      )
+      expect(wrapper.text()).toContain('Easy')
+      expect((await training.getProgram(id))!.name).toBe('Half marathon')
+    },
+  )
+
+  it('says so when a program cannot be duplicated, and stays on it (#253)', async () => {
+    const training = useTrainingStore()
+    const repo = createMemoryTrainingRepository()
+    repo.importProgram = async () => {
+      throw new Error('disk full')
+    }
+    training.useRepository(repo)
+    const id = await training.createProgram(half)
+    const { wrapper, router } = await open(`/training/${id}`)
+    await click(button(wrapper, 'Duplicate program'))
+    expect(wrapper.get('[role="alert"]').text()).toBe('Could not duplicate the program')
+    expect(router.currentRoute.value.params.id).toBe(id)
+    expect(button(wrapper, 'Duplicate program').attributes('disabled')).toBeUndefined()
+  })
+
   it('deletes a program after a confirmation naming its sessions and saying runs are kept', async () => {
     const training = useTrainingStore()
     const id = await training.createProgram(half)
@@ -550,6 +598,28 @@ describe('running sessions (#40)', () => {
     const rows = wrapper.findAll('.runs .row')
     expect(rows).toHaveLength(2)
     expect(rows[0]!.attributes('href')).toMatch(/^\/run\//)
+  })
+
+  it('does not count a test run for its session, but still lists it (#249)', async () => {
+    const { id, easy } = await program({ doneFirst: true })
+    const run = useRunStore()
+    await run.setTestRun((await run.listFinished())[0]!.id, true)
+
+    const overview = await open(`/training/${id}`)
+    expect(overview.wrapper.find('.row--done').exists()).toBe(false)
+    expect(overview.wrapper.findAll('.row')[0]!.text()).toContain('Next')
+    expect(overview.wrapper.text()).toContain('0 of 1 session')
+
+    const { wrapper } = await open(`/training/${id}/session/${easy}`)
+    expect(wrapper.findAll('.runs .row')).toHaveLength(1)
+    expect(wrapper.find('.runs .test-tag').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('✓ Done')
+    expect(button(wrapper, 'Run this session').exists()).toBe(true)
+
+    // Deleting the program keeps the run, so the confirmation still names it
+    const form = await open(`/training/${id}/edit`)
+    await click(button(form.wrapper, 'Delete program'))
+    expect(form.wrapper.get('[role="alertdialog"]').text()).toContain('The run you did for it')
   })
 
   it('lists no runs for a session that was not run', async () => {

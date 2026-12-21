@@ -5,6 +5,7 @@ import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
 import type { RunRecord } from '@/lib/db/runRepository'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
+import { sessionColor } from '@/lib/trainingColors'
 import { formatClock, formatClockSpan } from '@/lib/format'
 import type { SessionStep } from '@/lib/training'
 import type { TrackPoint } from '@/lib/geo'
@@ -100,6 +101,39 @@ describe('RunSummaryView', () => {
     const rows = wrapper.findAll('.split')
     expect(rows).toHaveLength(1)
     expect(rows[0]!.text()).toContain('0.03 km')
+  })
+
+  describe('activity (#258)', () => {
+    const pressed = (wrapper: ReturnType<typeof mount>) =>
+      wrapper
+        .findAll('.marks__activity button')
+        .filter((b) => b.attributes('aria-pressed') === 'true')
+        .map((b) => b.attributes('aria-label'))
+
+    it('starts as running, and a tap on cycling or running saves it', async () => {
+      const { wrapper, repo } = await open()
+      expect(pressed(wrapper)).toEqual(['Running'])
+      await wrapper.find('[aria-label="Cycling"]').trigger('click')
+      await flushPromises()
+      expect(pressed(wrapper)).toEqual(['Cycling'])
+      expect((await repo.getRun('r1'))?.activity).toBe('ride')
+      await wrapper.find('[aria-label="Running"]').trigger('click')
+      await flushPromises()
+      expect(pressed(wrapper)).toEqual(['Running'])
+      expect(await repo.getRun('r1')).not.toHaveProperty('activity')
+    })
+
+    it('keeps the old choice and says so when it cannot be saved', async () => {
+      const { wrapper, repo } = await open()
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      repo.setActivity = async () => {
+        throw new Error('disk full')
+      }
+      await wrapper.find('[aria-label="Cycling"]').trigger('click')
+      await flushPromises()
+      expect(pressed(wrapper)).toEqual(['Running'])
+      expect(wrapper.text()).toContain('Could not change the activity.')
+    })
   })
 
   describe('auto-pauses (#154)', () => {
@@ -511,6 +545,37 @@ describe('RunSummaryView', () => {
       expect(wrapper.find('.session__name').text()).toContain('Run 0:05')
     })
 
+    it("shows the session's colour as in History, and follows the link (#181)", async () => {
+      await plan()
+      const { wrapper } = await open()
+      expect(wrapper.find('.session__stripe').exists()).toBe(false)
+      await button(wrapper, 'Link to a session')!.trigger('click')
+      await flushPromises()
+      await wrapper.find('.choice').trigger('click')
+      await flushPromises()
+      // The first program is blue; its rest day takes no colour, so this is its only session
+      const stripe = wrapper.find<HTMLElement>('.session__stripe').element
+      const expected = document.createElement('span')
+      expected.style.background = sessionColor(0, 0, 1)
+      expect(stripe.style.background).toBe(expected.style.background)
+
+      await button(wrapper, 'Unlink from session')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.find('.session__stripe').exists()).toBe(false)
+    })
+
+    it('still shows the session when its colour cannot be read (#181)', async () => {
+      const { easy } = await plan()
+      const { wrapper, repo } = await open()
+      await repo.setRunSession('r1', easy)
+      await wrapper.unmount()
+      vi.spyOn(useTrainingStore(), 'listAllSessions').mockRejectedValue(new Error('x'))
+      const again = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
+      await flushPromises()
+      expect(again.find('.session__name').text()).toContain('Easy 5 s')
+      expect(again.find('.session__stripe').exists()).toBe(false)
+    })
+
     it('unlinks a run from its session', async () => {
       const { easy } = await plan()
       const { wrapper, repo } = await open()
@@ -588,6 +653,48 @@ describe('RunSummaryView', () => {
       const again = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
       await flushPromises()
       expect(again.text()).toContain('no planned total')
+    })
+  })
+
+  describe('test run (#249)', () => {
+    it('puts the tag next to the date, also when the run has a name', async () => {
+      const { wrapper, repo } = await open()
+      await repo.setTestRun('r1', true)
+      const unnamed = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
+      await flushPromises()
+      expect(unnamed.find('.title__line .test-tag').exists()).toBe(true)
+      await repo.renameRun('r1', 'Evening loop')
+      const named = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
+      await flushPromises()
+      expect(named.find('.title__when .test-tag').exists()).toBe(true)
+      expect(named.findAll('.test-tag')).toHaveLength(1)
+      wrapper.unmount()
+    })
+
+    it('marks and unmarks the run', async () => {
+      const { wrapper, repo } = await open()
+      expect(wrapper.find('.test-tag').exists()).toBe(false)
+      await wrapper.get('[aria-label="Test run"]').trigger('click')
+      await flushPromises()
+      expect((await repo.getRun('r1'))?.test).toBe(true)
+      expect(wrapper.find('.title .test-tag').exists()).toBe(true)
+      expect(wrapper.get('[aria-label="Test run"]').attributes('aria-pressed')).toBe('true')
+
+      await wrapper.get('[aria-label="Test run"]').trigger('click')
+      await flushPromises()
+      expect(await repo.getRun('r1')).not.toHaveProperty('test')
+      expect(wrapper.find('.test-tag').exists()).toBe(false)
+    })
+
+    it('says so when the mark cannot be saved, and changes nothing', async () => {
+      const { wrapper, repo } = await open()
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(repo, 'setTestRun').mockRejectedValue(new Error('disk full'))
+      await wrapper.get('[aria-label="Test run"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('Could not change the test run mark')
+      expect(wrapper.find('.test-tag').exists()).toBe(false)
+      expect(wrapper.get('[aria-label="Test run"]').attributes('disabled')).toBeUndefined()
     })
   })
 })
