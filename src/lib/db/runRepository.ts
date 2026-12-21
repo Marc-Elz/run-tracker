@@ -31,7 +31,12 @@ export interface RunRecord {
   recordingLostAt: number | null
   /** Where the run came from (#228): 'gpx' when imported from a GPX file, absent when recorded */
   source?: RunSource
+  /** 'ride' when marked as a bike ride (#258), absent on a run */
+  activity?: Exclude<Activity, 'run'>
 }
+
+/** What a saved run can be marked as (#258) */
+export type Activity = 'run' | 'ride'
 
 /** The only source besides recording in the app; a recorded run has no `source` */
 export type RunSource = 'gpx'
@@ -50,6 +55,8 @@ export interface RunRepository {
   addPoint(runId: string, segment: number, point: TrackPoint): Promise<void>
   /** Sets or clears (null) the name; the rest of the run is untouched */
   renameRun(id: string, name: string | null): Promise<void>
+  /** Marks the run as a run or a bike ride (#258); throws when the run does not exist */
+  setActivity(id: string, activity: Activity): Promise<void>
   /** Deletes the run, its points, its steps and its pauses */
   deleteRun(id: string): Promise<void>
   /** Runs that never got to Stop, newest first */
@@ -117,6 +124,7 @@ export function serialized(repo: RunRepository, enqueue: Queue = createQueue()):
     updateRun: (run) => enqueue(() => repo.updateRun(run)),
     addPoint: (runId, segment, point) => enqueue(() => repo.addPoint(runId, segment, point)),
     renameRun: (id, name) => enqueue(() => repo.renameRun(id, name)),
+    setActivity: (id, activity) => enqueue(() => repo.setActivity(id, activity)),
     deleteRun: (id) => enqueue(() => repo.deleteRun(id)),
     findUnfinished: () => enqueue(() => repo.findUnfinished()),
     getRun: (id) => enqueue(() => repo.getRun(id)),
@@ -147,6 +155,7 @@ export function unavailableRunRepository(cause: unknown): RunRepository {
     updateRun: fail,
     addPoint: fail,
     renameRun: fail,
+    setActivity: fail,
     deleteRun: fail,
     findUnfinished: fail,
     getRun: fail,

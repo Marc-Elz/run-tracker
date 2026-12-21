@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import ActivityIcon from '@/components/ActivityIcon.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import RouteMap from '@/components/RouteMap.vue'
 import RunSessionLink from '@/components/RunSessionLink.vue'
@@ -26,7 +27,7 @@ import {
   type RunSummary,
   type Split,
 } from '@/lib/runSummary'
-import type { RunRecord, StoredPoint } from '@/lib/db/runRepository'
+import type { Activity, RunRecord, StoredPoint } from '@/lib/db/runRepository'
 import { pauseList, type PauseRow } from '@/lib/runPauses'
 import { recordingGap } from '@/lib/lostRecording'
 
@@ -133,6 +134,30 @@ async function onSaveName() {
   }
 }
 
+// Run or bike ride (#258): a tap on the other icon saves at once
+const ACTIVITIES: { value: Activity; label: string }[] = [
+  { value: 'run', label: 'Running' },
+  { value: 'ride', label: 'Cycling' },
+]
+const marking = ref(false)
+const markFailed = ref(false)
+
+async function chooseActivity(activity: Activity) {
+  if (marking.value || !record.value || activity === (record.value.activity ?? 'run')) return
+  marking.value = true
+  markFailed.value = false
+  try {
+    await run.setActivity(id.value, activity)
+    if (activity === 'run') delete record.value.activity
+    else record.value.activity = activity
+  } catch (err) {
+    console.warn('[db] could not change the activity', err)
+    markFailed.value = true
+  } finally {
+    marking.value = false
+  }
+}
+
 // ‹ and Android back go back to History or the routes map; right after Stop there is nothing
 // useful behind, so to the Run tab. Android back closes the editor or the dialog first.
 const goBack = useLeaveScreen(() => ({ name: 'run' }))
@@ -231,6 +256,21 @@ onMounted(loadRun)
           <template v-if="record.source === 'gpx'">Imported</template>
         </p>
       </div>
+
+      <div class="activity" role="group" aria-label="Activity">
+        <button
+          v-for="a in ACTIVITIES"
+          :key="a.value"
+          class="activity__btn"
+          :aria-label="a.label"
+          :aria-pressed="(record.activity ?? 'run') === a.value"
+          :disabled="marking"
+          @click="chooseActivity(a.value)"
+        >
+          <ActivityIcon :activity="a.value" />
+        </button>
+      </div>
+      <p v-if="markFailed" class="notice" role="alert">Could not change the activity.</p>
 
       <p v-if="gap" class="notice" role="note">
         <template v-if="gap.to === null">
@@ -384,6 +424,32 @@ onMounted(loadRun)
 .title__when {
   margin: 0.25rem 0 0;
   color: #9aa5b1;
+}
+
+.activity {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0 1.5rem 1rem;
+}
+
+.activity__btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 4.5rem;
+  min-height: 3rem;
+  border: 2px solid #3b4652;
+  border-radius: 1rem;
+  background: none;
+  color: #9aa5b1;
+  font-size: 1.3rem;
+}
+
+/* Filled as well as brighter, so the choice doesn't hang on colour alone */
+.activity__btn[aria-pressed='true'] {
+  border-color: #f4f6f8;
+  background: #3b4652;
+  color: #fff;
 }
 
 .rename {

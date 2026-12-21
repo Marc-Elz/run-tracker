@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivityIcon from '@/components/ActivityIcon.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import RoutesMap from '@/components/RoutesMap.vue'
@@ -231,7 +232,14 @@ onMounted(loadRoutes)
         <section v-if="selected" class="card" aria-label="Selected run">
           <div class="card__head">
             <div class="card__title">
-              <span class="card__name">{{ runTitle(selected) }}</span>
+              <span class="card__name">
+                <ActivityIcon
+                  v-if="selected.activity === 'ride'"
+                  activity="ride"
+                  label="Bike ride"
+                />
+                {{ runTitle(selected) }}
+              </span>
               <span class="card__when">
                 {{ formatRunDate(selected.startedAt) }} · {{ formatClock(selected.startedAt) }}
               </span>

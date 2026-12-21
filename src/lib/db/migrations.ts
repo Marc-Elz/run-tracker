@@ -202,6 +202,10 @@ UPDATE training_programs SET color_family = (SELECT COUNT(*) FROM training_progr
   // A plain added column: existing runs stay NULL, so they read as recorded.
   `ALTER TABLE runs ADD COLUMN source TEXT;
 `,
+  // What the run really was (#258): NULL = a run, 'ride' = a bike ride. Text, so another activity
+  // (#111) needs no new column. A plain added column: existing runs stay NULL, so they stay runs.
+  `ALTER TABLE runs ADD COLUMN activity TEXT;
+`,
 ]
 
 export async function schemaVersion(db: SqlDb): Promise<number> {

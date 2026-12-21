@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ActivityIcon from '@/components/ActivityIcon.vue'
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
@@ -314,7 +315,14 @@ onMounted(load)
 
         <ul class="list">
           <li v-for="row in shownRows" :key="row.runId" class="run" :data-run="row.runId">
-            <span class="run__title">{{ rowTitle(row.runId) }}</span>
+            <span class="run__title">
+              <ActivityIcon
+                v-if="runsById.get(row.runId)?.activity === 'ride'"
+                activity="ride"
+                label="Bike ride"
+              />
+              {{ rowTitle(row.runId) }}
+            </span>
             <span class="run__detail">{{ rowDetail(row.runId) }}</span>
             <span class="run__shape">
               <RunShapeBar v-if="shapes.get(row.runId)" :shape="shapes.get(row.runId)!" />

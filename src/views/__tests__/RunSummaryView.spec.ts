@@ -99,6 +99,39 @@ describe('RunSummaryView', () => {
     expect(rows[0]!.text()).toContain('0.03 km')
   })
 
+  describe('activity (#258)', () => {
+    const pressed = (wrapper: ReturnType<typeof mount>) =>
+      wrapper
+        .findAll('.activity__btn')
+        .filter((b) => b.attributes('aria-pressed') === 'true')
+        .map((b) => b.attributes('aria-label'))
+
+    it('starts as running, and a tap on cycling or running saves it', async () => {
+      const { wrapper, repo } = await open()
+      expect(pressed(wrapper)).toEqual(['Running'])
+      await wrapper.find('[aria-label="Cycling"]').trigger('click')
+      await flushPromises()
+      expect(pressed(wrapper)).toEqual(['Cycling'])
+      expect((await repo.getRun('r1'))?.activity).toBe('ride')
+      await wrapper.find('[aria-label="Running"]').trigger('click')
+      await flushPromises()
+      expect(pressed(wrapper)).toEqual(['Running'])
+      expect(await repo.getRun('r1')).not.toHaveProperty('activity')
+    })
+
+    it('keeps the old choice and says so when it cannot be saved', async () => {
+      const { wrapper, repo } = await open()
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      repo.setActivity = async () => {
+        throw new Error('disk full')
+      }
+      await wrapper.find('[aria-label="Cycling"]').trigger('click')
+      await flushPromises()
+      expect(pressed(wrapper)).toEqual(['Running'])
+      expect(wrapper.text()).toContain('Could not change the activity.')
+    })
+  })
+
   describe('auto-pauses (#154)', () => {
     const pause = (position: number, startedAt: number, endedAt: number) => ({
       position,

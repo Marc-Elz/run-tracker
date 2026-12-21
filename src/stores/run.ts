@@ -13,7 +13,7 @@ import { toSegments } from '@/lib/runSummary'
 import { loadRouteOverviews } from '@/lib/routeOverview'
 import { MAX_RUN_NAME_LENGTH } from '@/lib/format'
 import { applyChange, closeOpenStep, type RunStep, type StepChange } from '@/lib/stepProgress'
-import type { RunRecord, RunRepository, StoredPoint } from '@/lib/db/runRepository'
+import type { Activity, RunRecord, RunRepository, StoredPoint } from '@/lib/db/runRepository'
 import {
   closePause,
   killedPauseEnd,
@@ -334,6 +334,8 @@ export const useRunStore = defineStore('run', () => {
   const listFinished = () => repo.listFinished()
   const loadPoints = (id: string) => repo.loadPoints(id)
   const deleteRun = (id: string) => repo.deleteRun(id)
+  /** Mark a saved run as a bike ride (#258), or as a run again */
+  const setActivity = (id: string, activity: Activity) => repo.setActivity(id, activity)
   /** Finished runs with their route for the all-routes map; builds missing overviews first. */
   const loadOverviews = (onProgress?: (done: number, total: number) => void) =>
     loadRouteOverviews(repo, onProgress)
@@ -571,6 +573,7 @@ export const useRunStore = defineStore('run', () => {
     linkRun,
     linkRuns,
     renameRun,
+    setActivity,
     reset,
     discard,
     recover,

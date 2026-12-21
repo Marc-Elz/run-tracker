@@ -48,6 +48,16 @@ describe('HistoryView', () => {
     setRunPeriodDefault('all')
   })
 
+  it('shows a bike icon on a bike ride only (#258)', async () => {
+    const repo = createMemoryRunRepository()
+    await repo.createRun(finished('run', 1000, 5000))
+    await repo.createRun({ ...finished('ride', 2000, 20_000), activity: 'ride' })
+    useRunStore().useRepository(repo)
+
+    const rows = (await mountView()).findAll('.row')
+    expect(rows.map((r) => r.find('[aria-label="Bike ride"]').exists())).toEqual([true, false])
+  })
+
   it('lists finished runs, newest first, each linking to its summary', async () => {
     const repo = createMemoryRunRepository()
     await repo.createRun(finished('old', 1000, 5000))

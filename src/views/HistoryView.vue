@@ -13,6 +13,7 @@ import {
 import { summarizeRuns } from '@/lib/historyStats'
 import { paceSecPerKm } from '@/lib/runStats'
 import type { RunRecord } from '@/lib/db/runRepository'
+import ActivityIcon from '@/components/ActivityIcon.vue'
 import PeriodStrip from '@/components/PeriodStrip.vue'
 import RunFilterButton from '@/components/RunFilterButton.vue'
 import RunFilterChips from '@/components/RunFilterChips.vue'
@@ -159,9 +160,10 @@ onMounted(load)
         <li v-for="r in shownRuns" :key="r.id">
           <RouterLink :to="{ name: 'run-summary', params: { id: r.id } }" class="row">
             <span class="row__head">
-              <span class="row__when" :class="{ 'row__when--named': r.name }">{{
-                runTitle(r)
-              }}</span>
+              <span class="row__when" :class="{ 'row__when--named': r.name }">
+                <ActivityIcon v-if="r.activity === 'ride'" activity="ride" label="Bike ride" />
+                {{ runTitle(r) }}
+              </span>
               <span v-if="rowNote(r)" class="row__date">{{ rowNote(r) }}</span>
             </span>
             <span class="row__distance">{{ formatDistanceKm(r.distanceM) }} km</span>

@@ -28,6 +28,7 @@ export function toRunRecord(row: Row): RunRecord {
     recordingLostAt: optional(row.recording_lost_at) ?? null,
     // Set only for an imported run, so a recorded run looks as it did before #228
     ...(row.source === 'gpx' ? { source: 'gpx' as const } : {}),
+    ...(row.activity === 'ride' ? { activity: 'ride' as const } : {}),
   }
 }
 
@@ -195,6 +196,15 @@ export function createSqliteRunRepository(db: SqlConnection): RunRepository {
     async renameRun(id, name) {
       await db.run('UPDATE runs SET name = ?, updated_at = ? WHERE id = ?', [name, Date.now(), id])
     },
+    async setActivity(id, activity) {
+      await db.run('UPDATE runs SET activity = ?, updated_at = ? WHERE id = ?', [
+        activity === 'run' ? null : activity,
+        Date.now(),
+        id,
+      ])
+      const stored = await db.query('SELECT id FROM runs WHERE id = ?', [id])
+      if ((stored.values ?? []).length === 0) throw new Error(`Run ${id} not found`)
+    },
     async deleteRun(id) {
       // Points, steps and pauses go with it (ON DELETE CASCADE; the plugin turns foreign keys on)
       await db.run('DELETE FROM runs WHERE id = ?', [id])
@@ -234,8 +244,8 @@ export function createSqliteRunRepository(db: SqlConnection): RunRepository {
           {
             statement: `INSERT INTO runs (id, name, status, started_at, finished_at, elapsed_ms,
               segment, segment_started_at, moving_ms, distance_m, created_at, updated_at,
-              recording_lost_at, source, session_id)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SESSION_LINK})`,
+              recording_lost_at, source, activity, session_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${SESSION_LINK})`,
             values: [
               run.id,
               run.name,
@@ -251,6 +261,7 @@ export function createSqliteRunRepository(db: SqlConnection): RunRepository {
               now,
               run.recordingLostAt,
               run.source ?? null,
+              run.activity ?? null,
               run.sessionId,
             ],
           },
