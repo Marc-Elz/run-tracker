@@ -27,6 +27,7 @@ describe('App shell', () => {
     expect(nav.findAll('a').map((a) => a.text())).toEqual([
       'Run',
       'History',
+      'Trends',
       'Training',
       'Settings',
     ])

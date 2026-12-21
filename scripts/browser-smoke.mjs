@@ -73,7 +73,7 @@ try {
   await page.goto(url)
   await page.waitForSelector('main.run')
   const tabs = (await page.locator('nav a').allTextContents()).map((t) => t.trim())
-  check('tab bar has Run, History, Training, Settings', tabs.join() === 'Run,History,Training,Settings', tabs.join())
+  check('tab bar has Run, History, Trends, Training, Settings', tabs.join() === 'Run,History,Trends,Training,Settings', tabs.join())
 
   // Settings and History
   await page.locator('nav a', { hasText: 'Settings' }).click()
@@ -395,6 +395,22 @@ try {
   await page.locator('nav a', { hasText: 'History' }).click()
   await page.waitForSelector('.history .row')
   check('History lists the restored run', (await page.locator('.history .row').count()) === 1)
+
+  // Trends (#239): the run shows in both graphs, a card can be turned off and on
+  await page.locator('nav a', { hasText: 'Trends' }).click()
+  await page.waitForSelector('.trends .bar--picked')
+  const trends = await page.locator('.trends').innerText()
+  check('Trends counts the week of the run', trends.includes('1-week streak') && trends.includes('1 run'))
+  check('no horizontal scroll on Trends', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
+  if (shots) await page.screenshot({ path: join(shots, 'trends.png') })
+  await page.getByRole('button', { name: 'Choose graphs' }).click()
+  await page.getByRole('button', { name: 'Distance per week or month' }).click()
+  check('a graph can be turned off', (await page.locator('.trends .bar').count()) === 0)
+  await page.getByRole('button', { name: 'Distance per week or month' }).click()
+  check('and on again', (await page.locator('.trends .bar').count()) > 0)
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.locator('nav a', { hasText: 'History' }).click()
+  await page.waitForSelector('.history .row')
 
   // Mark it as a test run (#249): out of History and the map until the filter includes it, then back to a real run
   const shot = async (name) => shots && (await page.screenshot({ path: join(shots, `${name}.png`) }))

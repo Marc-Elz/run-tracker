@@ -85,7 +85,7 @@ A Vue 3 single-page app (TypeScript, Vite) running inside a Capacitor WebView on
 
 ```
 src/
-  views/        screens: Run, Run summary, History, Settings
+  views/        screens: Run, Run summary, History, Trends, Settings
   components/   TabBar, RouteMap (MapLibre), ConfirmDialog
   stores/run.ts Pinia store: the run state machine (idle, running, paused, finished)
   composables/  small Vue hooks around app events (resume, back button, keep-awake)
