@@ -18,8 +18,11 @@ describe('run filter and navigation (#248)', () => {
     expect(useRunFilterStore().filter.types).toEqual(['intervals'])
   })
 
-  it.each(['run', 'training', 'settings'])('clears the filter on the %s tab', async (name) => {
-    await router.push({ name })
-    expect(useRunFilterStore().count).toBe(0)
-  })
+  it.each(['run', 'trends', 'training', 'settings'])(
+    'clears the filter on the %s tab',
+    async (name) => {
+      await router.push({ name })
+      expect(useRunFilterStore().count).toBe(0)
+    },
+  )
 })

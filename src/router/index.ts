@@ -4,6 +4,7 @@ import HistoryView from '@/views/HistoryView.vue'
 import HeatmapView from '@/views/HeatmapView.vue'
 import SettingsView from '@/views/SettingsView.vue'
 import RunSummaryView from '@/views/RunSummaryView.vue'
+import TrendsView from '@/views/TrendsView.vue'
 import TrainingView from '@/views/TrainingView.vue'
 import ProgramView from '@/views/ProgramView.vue'
 import LinkRunsView from '@/views/LinkRunsView.vue'
@@ -19,6 +20,7 @@ import { useRunFilterStore } from '@/stores/runFilter'
 export const routes = [
   { path: '/', name: 'run', component: RunView },
   { path: '/history', name: 'history', component: HistoryView },
+  { path: '/trends', name: 'trends', component: TrendsView },
   { path: '/heatmap', name: 'heatmap', component: HeatmapView },
   { path: '/settings', name: 'settings', component: SettingsView },
   { path: '/run/:id', name: 'run-summary', component: RunSummaryView },
@@ -57,7 +59,7 @@ router.beforeEach((to) => {
 
 // Another tab clears the run filter (#248), so it can't hide runs unnoticed later. History, the
 // heatmap and a run opened from them keep it, so going back shows the same list.
-const CLEARS_FILTER = new Set<unknown>(['run', 'training', 'settings'])
+const CLEARS_FILTER = new Set<unknown>(['run', 'trends', 'training', 'settings'])
 router.afterEach((to, _from, failure) => {
   if (!failure && CLEARS_FILTER.has(to.name)) useRunFilterStore().clear()
 })

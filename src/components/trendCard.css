@@ -1,0 +1,22 @@
+/* A card of the Trends screen (#239): its heading, and the line about what is picked */
+.card {
+  padding: 1.1rem 1.5rem 1.25rem;
+  border-top: 1px solid #2a2f36;
+}
+
+.card h2 {
+  margin: 0;
+  font-size: 1.3rem;
+  line-height: 1.2;
+}
+
+.card__picked {
+  margin: 0.3rem 0 0.75rem;
+  color: #9aa5b1;
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.card__picked b {
+  color: #f4f6f8;
+}

@@ -2,6 +2,7 @@
 const tabs = [
   { to: '/', label: 'Run' },
   { to: '/history', label: 'History' },
+  { to: '/trends', label: 'Trends' },
   { to: '/training', label: 'Training' },
   { to: '/settings', label: 'Settings' },
 ]
@@ -30,8 +31,9 @@ const tabs = [
   justify-content: center;
   min-height: 3.5rem;
   color: #9aa5b1;
+  /* Five labels in 360 px (#239): 1rem leaves no room for a larger system font */
   font:
-    600 1rem system-ui,
+    600 0.9rem system-ui,
     sans-serif;
   text-decoration: none;
 }

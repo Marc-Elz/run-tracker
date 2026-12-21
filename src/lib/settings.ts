@@ -13,6 +13,7 @@ import {
   SLOWEST_RUN_PACE_OPTIONS,
   type SlowestRunPace,
 } from '@/lib/paceCoach'
+import { TREND_CARDS, type TrendCard } from '@/lib/trends'
 import { toPreset, withDefaultPreset, type TimerPreset } from '@/lib/timer'
 import {
   DEFAULT_SLOWEST_WALK,
@@ -302,6 +303,40 @@ export function setRunPeriodDefault(next: PeriodDefault) {
   runPeriodDefault.value = next
   try {
     localStorage.setItem(RUN_PERIOD_KEY, next)
+  } catch (err) {
+    console.warn('Could not save settings', err)
+  }
+}
+
+const TREND_CARDS_KEY = 'run-tracker.trend-cards'
+
+/** The Trends cards switched away from their default (#239), so a card added later keeps its own */
+export type TrendCardChoices = Partial<Record<TrendCard, boolean>>
+
+export function loadTrendCards(): TrendCardChoices {
+  try {
+    const raw: unknown = JSON.parse(localStorage.getItem(TREND_CARDS_KEY) ?? 'null')
+    if (typeof raw !== 'object' || raw === null) return {}
+    const stored = raw as Record<string, unknown>
+    const choices: TrendCardChoices = {}
+    for (const { id, on } of TREND_CARDS) if (stored[id] === !on) choices[id] = !on
+    return choices
+  } catch {
+    return {}
+  }
+}
+
+export const trendCards = ref<TrendCardChoices>(loadTrendCards())
+
+export const isTrendCardOn = (id: TrendCard): boolean =>
+  trendCards.value[id] ?? TREND_CARDS.find((c) => c.id === id)!.on
+
+export function setTrendCard(id: TrendCard, on: boolean) {
+  const next = { ...trendCards.value, [id]: on }
+  if (on === TREND_CARDS.find((c) => c.id === id)!.on) delete next[id]
+  trendCards.value = next
+  try {
+    localStorage.setItem(TREND_CARDS_KEY, JSON.stringify(next))
   } catch (err) {
     console.warn('Could not save settings', err)
   }
