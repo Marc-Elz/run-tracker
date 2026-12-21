@@ -4,6 +4,8 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
 import type { RunRecord } from '@/lib/db/runRepository'
 import { useRunStore } from '@/stores/run'
+import { useTrainingStore } from '@/stores/training'
+import { NO_PROGRAM_COLOR, sessionColor } from '@/lib/trainingColors'
 import { setRunPeriodDefault } from '@/lib/settings'
 import { buildRunSummary } from '@/lib/runSummary'
 import { formatPace } from '@/lib/format'
@@ -149,5 +151,69 @@ describe('HistoryView', () => {
 
     await repo.createRun(finished('a', 1000, 5000))
     expect((await mountView()).find('.map-link').text()).toBe('Map of all routes')
+  })
+
+  describe('training cue (#181)', () => {
+    /** A program with an easy and a long session, and a run of each plus a free run */
+    async function seed() {
+      const training = useTrainingStore()
+      const programId = await training.createProgram({
+        name: '10K plan',
+        goal: null,
+        weeks: 2,
+        startDate: null,
+      })
+      const save = (week: number, type: 'easy' | 'long') =>
+        training.saveSession(programId, { week, type, title: '', notes: null })
+      const easy = await save(1, 'easy')
+      const long = await save(2, 'long')
+      const repo = createMemoryRunRepository()
+      await repo.createRun({ ...finished('long', 3000, 10_000), sessionId: long })
+      await repo.createRun({ ...finished('easy', 2000, 5000), sessionId: easy })
+      await repo.createRun(finished('free', 1000, 5000))
+      useRunStore().useRepository(repo)
+      return { training, programId, long }
+    }
+    const css = (color: string) => {
+      const el = document.createElement('span')
+      el.style.background = color
+      return el.style.background
+    }
+    const cues = async () =>
+      (await mountView()).findAll('.row').map((r) => ({
+        stripe: r.find<HTMLElement>('.row__stripe').element.style.background,
+        text: r.find('.row__training').exists()
+          ? r.find('.row__training').text().replace(/\s+/g, ' ')
+          : null,
+      }))
+
+    it('shows the colour and the words of the session, and a free run in grey without words', async () => {
+      await seed()
+      expect(await cues()).toEqual([
+        { stripe: css(sessionColor(0, 1, 2)), text: '10K plan · W2 S1 · Long' },
+        { stripe: css(sessionColor(0, 0, 2)), text: '10K plan · W1 S1 · Easy' },
+        { stripe: css(NO_PROGRAM_COLOR), text: null },
+      ])
+    })
+
+    it('shows a run whose session or program was deleted as a free run', async () => {
+      const { training, programId, long } = await seed()
+      const grey = { stripe: css(NO_PROGRAM_COLOR), text: null }
+      await training.deleteSession(long)
+      const [first, second] = await cues()
+      expect(first).toEqual(grey)
+      expect(second!.text).toBe('10K plan · W1 S1 · Easy')
+      await training.deleteProgram(programId)
+      expect(await cues()).toEqual([grey, grey, grey])
+    })
+
+    it('shows no cue at all when the training data cannot be read', async () => {
+      const { training } = await seed()
+      vi.spyOn(training, 'listAllSessions').mockRejectedValue(new Error('x'))
+      const wrapper = await mountView()
+      expect(wrapper.findAll('.row')).toHaveLength(3)
+      expect(wrapper.find('.row__stripe').exists()).toBe(false)
+      expect(wrapper.find('.row__training').exists()).toBe(false)
+    })
   })
 })

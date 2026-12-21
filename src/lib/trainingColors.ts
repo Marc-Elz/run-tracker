@@ -97,6 +97,12 @@ export const NO_PROGRAM: RunColor = {
   type: null,
 }
 
+/** "W2 S1 · Long": where a run sits in its program and its kind; null without a program (#181) */
+export const placeAndType = ({ label, type }: RunColor): string | null =>
+  label === null
+    ? null
+    : [label, type && SESSION_TYPE_LABELS[type]].filter((part) => part !== null).join(' · ')
+
 const bySessionOrder = (a: ProgramSession, b: ProgramSession) =>
   a.week - b.week || a.position - b.position
 

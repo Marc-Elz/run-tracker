@@ -17,6 +17,7 @@ import {
   type SessionStep,
   type TrainingProgram,
 } from '@/lib/training'
+import { runColors } from '@/lib/trainingColors'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
 
@@ -81,6 +82,28 @@ async function loadSession() {
 }
 watch(() => props.sessionId, loadSession, { immediate: true })
 
+// The session's colour, as in History and on the routes map (#181). It depends on all sessions of
+// the program, and is read apart from the rest: without it only the stripe is missing
+const color = ref<string | null>(null)
+
+async function loadColor(sessionId: string | null) {
+  color.value = null
+  if (sessionId === null) return
+  try {
+    const [programs, sessions] = await Promise.all([
+      training.listPrograms(),
+      training.listAllSessions(),
+    ])
+    // The link may have changed while reading
+    if (sessionId !== props.sessionId) return
+    const found = runColors([{ id: props.runId, sessionId }], sessions, programs).get(props.runId)
+    color.value = found?.programId ? found.color : null
+  } catch (err) {
+    console.warn('[db] could not read the colour of this session', err)
+  }
+}
+watch(() => props.sessionId, loadColor, { immediate: true })
+
 async function setLink(next: string | null) {
   if (busy.value) return
   busy.value = true
@@ -111,6 +134,12 @@ const fmt = (c: PlanComparison, value: number) =>
 
 <template>
   <section v-if="session || hasPrograms" class="session" aria-label="Session">
+    <span
+      v-if="session && color"
+      class="session__stripe"
+      :style="{ background: color }"
+      aria-hidden="true"
+    />
     <h2 class="session__heading">Session</h2>
 
     <template v-if="session">
@@ -158,7 +187,15 @@ const fmt = (c: PlanComparison, value: number) =>
 
 <style scoped>
 .session {
+  position: relative;
   padding: 0 1.5rem 1.5rem;
+}
+
+/* Ends with the content, above the gap to the next part */
+.session__stripe {
+  position: absolute;
+  inset: 0 auto 1.5rem 0;
+  width: 6px;
 }
 
 .session__heading {
