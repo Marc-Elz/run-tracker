@@ -3,6 +3,7 @@ import ActivityIcon from '@/components/ActivityIcon.vue'
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLeaveScreen } from '@/composables/useLeaveScreen'
+import TestRunTag from '@/components/TestRunTag.vue'
 import { useSessionDetails } from '@/composables/useSessionDetails'
 import { formatDistanceKm, formatDuration, formatRunDate } from '@/lib/format'
 import { fromBlocks, SESSION_TYPE_LABELS, sessionTitle, stepSummary } from '@/lib/training'
@@ -144,7 +145,7 @@ onMounted(load)
               <span class="row__main">
                 <span class="row__title">
                   <ActivityIcon v-if="r.activity === 'ride'" activity="ride" label="Bike ride" />
-                  {{ formatRunDate(r.startedAt) }}
+                  {{ formatRunDate(r.startedAt) }} <TestRunTag v-if="r.test" />
                 </span>
                 <span class="row__detail">
                   {{ formatDistanceKm(r.distanceM) }} km · {{ formatDuration(r.elapsedMs) }}

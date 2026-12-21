@@ -23,12 +23,13 @@ export function createMemoryRunRepository(): RunRepository {
     },
     async updateRun(run) {
       if (!runs.has(run.id)) throw new Error(`Run ${run.id} not found`)
-      // The name is changed only by renameRun, the link only by createRun and the activity only by
-      // setActivity, as in SQLite
-      const { name, sessionId, activity } = runs.get(run.id)!
+      // The name is changed only by renameRun, the link only by createRun, the test mark only by
+      // setTestRun and the activity only by setActivity, as in SQLite
+      const { name, sessionId, test, activity } = runs.get(run.id)!
       const next: RunRecord = { ...run, name, sessionId }
+      delete next.test
       delete next.activity
-      runs.set(run.id, activity ? { ...next, activity } : next)
+      runs.set(run.id, { ...next, ...(test ? { test } : {}), ...(activity ? { activity } : {}) })
     },
     async addPoint(runId, segment, point) {
       const list = points.get(runId)
@@ -39,6 +40,12 @@ export function createMemoryRunRepository(): RunRepository {
       const run = runs.get(id)
       if (!run) throw new Error(`Run ${id} not found`)
       run.name = name
+    },
+    async setTestRun(id, test) {
+      const run = runs.get(id)
+      if (!run) throw new Error(`Run ${id} not found`)
+      if (test) run.test = true
+      else delete run.test
     },
     async setActivity(id, activity) {
       const run = runs.get(id)
@@ -132,7 +139,7 @@ export function createMemoryRunRepository(): RunRepository {
     },
     async doneSessionIds() {
       const ids = [...runs.values()]
-        .filter((r) => r.status === 'finished' && r.sessionId !== null)
+        .filter((r) => r.status === 'finished' && r.sessionId !== null && !r.test)
         .map((r) => r.sessionId!)
       return [...new Set(ids)]
     },

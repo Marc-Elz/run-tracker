@@ -66,7 +66,7 @@ describe.skipIf(!nodeSqlite)('run source column on real SQLite', () => {
       `INSERT INTO track_points (run_id, segment, timestamp, lat, lon) VALUES ('r', 0, 1, 52, 4)`,
     )
 
-    expect(await migrate(db)).toBe(13)
+    expect(await migrate(db)).toBe(14)
     const runs = createSqliteRunRepository(db)
     const stored = await runs.getRun('r')
     expect(stored).toMatchObject({ id: 'r', distanceM: 10 })

@@ -600,6 +600,28 @@ describe('running sessions (#40)', () => {
     expect(rows[0]!.attributes('href')).toMatch(/^\/run\//)
   })
 
+  it('does not count a test run for its session, but still lists it (#249)', async () => {
+    const { id, easy } = await program({ doneFirst: true })
+    const run = useRunStore()
+    await run.setTestRun((await run.listFinished())[0]!.id, true)
+
+    const overview = await open(`/training/${id}`)
+    expect(overview.wrapper.find('.row--done').exists()).toBe(false)
+    expect(overview.wrapper.findAll('.row')[0]!.text()).toContain('Next')
+    expect(overview.wrapper.text()).toContain('0 of 1 session')
+
+    const { wrapper } = await open(`/training/${id}/session/${easy}`)
+    expect(wrapper.findAll('.runs .row')).toHaveLength(1)
+    expect(wrapper.find('.runs .test-tag').exists()).toBe(true)
+    expect(wrapper.text()).not.toContain('✓ Done')
+    expect(button(wrapper, 'Run this session').exists()).toBe(true)
+
+    // Deleting the program keeps the run, so the confirmation still names it
+    const form = await open(`/training/${id}/edit`)
+    await click(button(form.wrapper, 'Delete program'))
+    expect(form.wrapper.get('[role="alertdialog"]').text()).toContain('The run you did for it')
+  })
+
   it('lists no runs for a session that was not run', async () => {
     const { id, long } = await program()
     const { wrapper } = await open(`/training/${id}/session/${long}`)

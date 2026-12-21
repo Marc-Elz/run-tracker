@@ -13,6 +13,7 @@ import {
 import { summarizeRuns } from '@/lib/historyStats'
 import { paceSecPerKm } from '@/lib/runStats'
 import type { RunRecord } from '@/lib/db/runRepository'
+import TestRunTag from '@/components/TestRunTag.vue'
 import ActivityIcon from '@/components/ActivityIcon.vue'
 import PeriodStrip from '@/components/PeriodStrip.vue'
 import RunFilterButton from '@/components/RunFilterButton.vue'
@@ -20,6 +21,7 @@ import RunFilterChips from '@/components/RunFilterChips.vue'
 import RunFilterSheet from '@/components/RunFilterSheet.vue'
 import { useRunFilter } from '@/composables/useRunFilter'
 import { useRunFilterStore } from '@/stores/runFilter'
+import { realRuns } from '@/lib/testRuns'
 import { usePeriodStore } from '@/stores/period'
 import { inPeriod, monthRange, periodLabel } from '@/lib/runPeriod'
 
@@ -60,13 +62,20 @@ const {
   filtered,
   shownIds,
   options,
+  keepTests,
+  candidates,
+  testCount,
+  onlyHiddenTests,
 } = useRunFilter(computed(() => periodRuns.value.map((r) => r.id)))
 const shownRuns = computed(() => periodRuns.value.filter((r) => shownIds.value.has(r.id)))
 const sheetOpen = ref(false)
+const countText = computed(() =>
+  formatRunCount(shownRuns.value.length, keepTests(runs.value.map((r) => r.id)).length),
+)
 
-// This week and this month count every run; the third card and the records only
+// This week and this month count every run but test runs (#249), whatever the filter; the third card and the records only
 // the period's, and of those the ones the filter keeps
-const stats = computed(() => summarizeRuns(runs.value, loadedAt.value))
+const stats = computed(() => summarizeRuns(realRuns(runs.value), loadedAt.value))
 const periodStats = computed(() => summarizeRuns(shownRuns.value, loadedAt.value))
 const periods = computed(() => [
   { label: 'This week', totals: stats.value.week },
@@ -151,6 +160,12 @@ onMounted(load)
         <p>No runs in {{ periodLabel(period) }}</p>
         <button class="btn" @click="showAllTime()">Show all time</button>
       </section>
+      <section v-else-if="onlyHiddenTests" class="empty" role="status">
+        <p>Only test runs here</p>
+        <button v-if="options" class="btn" @click="runFilter.tests = 'include'">
+          Show test runs
+        </button>
+      </section>
       <section v-else-if="runs.length > 0 && shownRuns.length === 0" class="empty" role="status">
         <p>No runs match these filters</p>
         <button class="btn" @click="runFilter.clear()">Clear filter</button>
@@ -164,7 +179,9 @@ onMounted(load)
                 <ActivityIcon v-if="r.activity === 'ride'" activity="ride" label="Bike ride" />
                 {{ runTitle(r) }}
               </span>
-              <span v-if="rowNote(r)" class="row__date">{{ rowNote(r) }}</span>
+              <span v-if="rowNote(r) || r.test" class="row__date">
+                {{ rowNote(r) }} <TestRunTag v-if="r.test" />
+              </span>
             </span>
             <span class="row__distance">{{ formatDistanceKm(r.distanceM) }} km</span>
             <span class="row__time">{{ formatDuration(r.elapsedMs) }}</span>
@@ -180,8 +197,9 @@ onMounted(load)
     <RunFilterSheet
       v-if="sheetOpen && options"
       :options="options"
-      :total="periodRuns.length"
-      :summary="formatRunCount(shownRuns.length, runs.length)"
+      :total="candidates.length"
+      :test-count="testCount"
+      :summary="countText"
       @close="sheetOpen = false"
     />
   </main>

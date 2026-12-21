@@ -301,3 +301,16 @@ describe('Link runs (#230)', () => {
     expect((await open()).wrapper.text()).toContain('This program no longer exists')
   })
 })
+
+describe('test runs on the Link runs screen (#249)', () => {
+  it('does not offer them, and a linked one does not take its session', async () => {
+    await addRun('linkedTest', 0, SHORT, s[0]!)
+    await addRun('looseTest', 1, SHORT)
+    await addRun('real', 2, SHORT)
+    await runRepo.setTestRun('linkedTest', true)
+    await runRepo.setTestRun('looseTest', true)
+    const { wrapper } = await open()
+    expect(rowIds(wrapper)).toEqual(['real'])
+    expect(row(wrapper, 'real').text()).toContain('Short')
+  })
+})

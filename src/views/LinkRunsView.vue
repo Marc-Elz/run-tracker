@@ -20,6 +20,7 @@ import {
   type Period,
 } from '@/lib/runPeriod'
 import { planShape, runShape, type Shape } from '@/lib/runShape'
+import { realRuns } from '@/lib/testRuns'
 import { toSegments } from '@/lib/runSummary'
 import {
   sessionPlaces,
@@ -50,7 +51,7 @@ const program = ref<TrainingProgram | null>(null)
 /** The sessions that can be run, in program order */
 const sessions = shallowRef<ProgramSession[]>([])
 const steps = shallowRef<ReadonlyMap<string, SessionStep[]>>(new Map())
-/** Every finished run, oldest first */
+/** Every finished run but test runs (#249), oldest first */
 const finished = shallowRef<RunRecord[]>([])
 /** The pattern of a run; null when it has none, missing while unread */
 const shapes = shallowRef<ReadonlyMap<string, Shape | null>>(new Map())
@@ -123,7 +124,7 @@ async function load() {
       .filter((s) => s.type !== 'rest')
       .sort((a, b) => a.week - b.week || a.position - b.position)
     steps.value = await training.loadProgramSteps(id.value)
-    finished.value = (await run.listFinished()).reverse()
+    finished.value = realRuns(await run.listFinished()).reverse()
     state.value = 'ready'
   } catch (err) {
     console.warn('[db] could not load the runs to link', err)

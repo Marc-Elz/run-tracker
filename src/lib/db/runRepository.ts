@@ -31,6 +31,8 @@ export interface RunRecord {
   recordingLostAt: number | null
   /** Where the run came from (#228): 'gpx' when imported from a GPX file, absent when recorded */
   source?: RunSource
+  /** Marked as a test run (#249), so it never counts as training; absent on a real run */
+  test?: true
   /** 'ride' when marked as a bike ride (#258), absent on a run */
   activity?: Exclude<Activity, 'run'>
 }
@@ -55,6 +57,8 @@ export interface RunRepository {
   addPoint(runId: string, segment: number, point: TrackPoint): Promise<void>
   /** Sets or clears (null) the name; the rest of the run is untouched */
   renameRun(id: string, name: string | null): Promise<void>
+  /** Marks the run as a test run (#249), or as a real one; throws when the run does not exist */
+  setTestRun(id: string, test: boolean): Promise<void>
   /** Marks the run as a run or a bike ride (#258); throws when the run does not exist */
   setActivity(id: string, activity: Activity): Promise<void>
   /** Deletes the run, its points, its steps and its pauses */
@@ -92,7 +96,7 @@ export interface RunRepository {
   readOverviews(): Promise<RouteOverview[]>
   /** Stores or replaces the overview of a run */
   saveOverview(overview: RouteOverview): Promise<void>
-  /** Sessions that have a finished run: the done sessions of every program */
+  /** Sessions that have a finished run, test runs aside: the done sessions of every program */
   doneSessionIds(): Promise<string[]>
   /**
    * Links a run to a session afterwards (#102), or unlinks it with null. Resolves with the link
@@ -124,6 +128,7 @@ export function serialized(repo: RunRepository, enqueue: Queue = createQueue()):
     updateRun: (run) => enqueue(() => repo.updateRun(run)),
     addPoint: (runId, segment, point) => enqueue(() => repo.addPoint(runId, segment, point)),
     renameRun: (id, name) => enqueue(() => repo.renameRun(id, name)),
+    setTestRun: (id, test) => enqueue(() => repo.setTestRun(id, test)),
     setActivity: (id, activity) => enqueue(() => repo.setActivity(id, activity)),
     deleteRun: (id) => enqueue(() => repo.deleteRun(id)),
     findUnfinished: () => enqueue(() => repo.findUnfinished()),
@@ -155,6 +160,7 @@ export function unavailableRunRepository(cause: unknown): RunRepository {
     updateRun: fail,
     addPoint: fail,
     renameRun: fail,
+    setTestRun: fail,
     setActivity: fail,
     deleteRun: fail,
     findUnfinished: fail,

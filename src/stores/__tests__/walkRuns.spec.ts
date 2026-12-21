@@ -82,4 +82,11 @@ describe('walk runs for the walk pace suggestion (#153)', () => {
       since: NOW - 2 * DAY,
     })
   })
+
+  it('leaves out test runs (#249)', async () => {
+    await repo.importRun(record('real', 1, null), [], [walk])
+    await repo.importRun({ ...record('test', 2, null), test: true }, [], [walk])
+    const runs = await store().loadRecentWalkRuns(NOW - 42 * DAY)
+    expect(runs.map((r) => r.startedAt)).toEqual([NOW - DAY])
+  })
 })

@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import ActivityIcon from '@/components/ActivityIcon.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import RouteMap from '@/components/RouteMap.vue'
+import TestRunTag from '@/components/TestRunTag.vue'
 import RunSessionLink from '@/components/RunSessionLink.vue'
 import { useRunStore } from '@/stores/run'
 import {
@@ -139,19 +140,40 @@ const ACTIVITIES: { value: Activity; label: string }[] = [
   { value: 'run', label: 'Running' },
   { value: 'ride', label: 'Cycling' },
 ]
-const marking = ref(false)
-const markFailed = ref(false)
+const savingActivity = ref(false)
+const activityFailed = ref(false)
 
 async function chooseActivity(activity: Activity) {
-  if (marking.value || !record.value || activity === (record.value.activity ?? 'run')) return
-  marking.value = true
-  markFailed.value = false
+  if (savingActivity.value || !record.value || activity === (record.value.activity ?? 'run')) return
+  savingActivity.value = true
+  activityFailed.value = false
   try {
     await run.setActivity(id.value, activity)
     if (activity === 'run') delete record.value.activity
     else record.value.activity = activity
   } catch (err) {
     console.warn('[db] could not change the activity', err)
+    activityFailed.value = true
+  } finally {
+    savingActivity.value = false
+  }
+}
+
+// Test run (#249): saved at once, and undone with the same button
+const marking = ref(false)
+const markFailed = ref(false)
+
+async function toggleTest() {
+  if (marking.value || !record.value) return
+  marking.value = true
+  markFailed.value = false
+  const test = !record.value.test
+  try {
+    await run.setTestRun(id.value, test)
+    if (test) record.value.test = true
+    else delete record.value.test
+  } catch (err) {
+    console.warn('[db] could not mark the run', err)
     markFailed.value = true
   } finally {
     marking.value = false
@@ -255,6 +277,7 @@ onMounted(loadRun)
           <template v-if="record.name && record.source === 'gpx'"> · </template>
           <template v-if="record.source === 'gpx'">Imported</template>
         </p>
+        <p v-if="record.test" class="title__when"><TestRunTag /></p>
       </div>
 
       <div class="activity" role="group" aria-label="Activity">
@@ -264,13 +287,13 @@ onMounted(loadRun)
           class="activity__btn"
           :aria-label="a.label"
           :aria-pressed="(record.activity ?? 'run') === a.value"
-          :disabled="marking"
+          :disabled="savingActivity"
           @click="chooseActivity(a.value)"
         >
           <ActivityIcon :activity="a.value" />
         </button>
       </div>
-      <p v-if="markFailed" class="notice" role="alert">Could not change the activity.</p>
+      <p v-if="activityFailed" class="notice" role="alert">Could not change the activity.</p>
 
       <p v-if="gap" class="notice" role="note">
         <template v-if="gap.to === null">
@@ -317,6 +340,7 @@ onMounted(loadRun)
       <RunSessionLink
         :run-id="record.id"
         :session-id="record.sessionId"
+        :test="record.test === true"
         :elapsed-ms="summary.elapsedMs"
         :distance-m="summary.distanceM"
         @linked="record.sessionId = $event"
@@ -356,6 +380,17 @@ onMounted(loadRun)
       </section>
 
       <p v-if="exportFailed" class="notice" role="alert">Could not export the run.</p>
+
+      <p v-if="markFailed" class="notice" role="alert">Could not change the test run mark.</p>
+
+      <section class="mark" aria-label="Test run">
+        <p v-if="record.test" class="mark__note">
+          Not counted in History, the map, totals or sessions.
+        </p>
+        <button class="btn btn--secondary" :disabled="marking" @click="toggleTest()">
+          {{ record.test ? 'Not a test run' : 'Mark as test run' }}
+        </button>
+      </section>
 
       <section class="actions">
         <button class="btn btn--secondary" :disabled="exporting" @click="onExport()">
@@ -599,6 +634,23 @@ onMounted(loadRun)
   border-radius: 1rem;
   background: #5c3a12;
   color: #ffe2b8;
+}
+
+.mark {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0 1.5rem 1rem;
+}
+
+/* In a column the button's flex: 1 would drop its height to the minimum */
+.mark .btn {
+  flex: none;
+}
+
+.mark__note {
+  margin: 0;
+  color: #9aa5b1;
 }
 
 .actions {

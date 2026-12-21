@@ -522,4 +522,32 @@ describe('RunSummaryView', () => {
       expect(again.text()).toContain('no planned total')
     })
   })
+
+  describe('test run (#249)', () => {
+    it('marks and unmarks the run', async () => {
+      const { wrapper, repo } = await open()
+      expect(wrapper.find('.test-tag').exists()).toBe(false)
+      await button(wrapper, 'Mark as test run')!.trigger('click')
+      await flushPromises()
+      expect((await repo.getRun('r1'))?.test).toBe(true)
+      expect(wrapper.find('.title .test-tag').exists()).toBe(true)
+      expect(wrapper.text()).toContain('Not counted in History')
+
+      await button(wrapper, 'Not a test run')!.trigger('click')
+      await flushPromises()
+      expect(await repo.getRun('r1')).not.toHaveProperty('test')
+      expect(wrapper.find('.test-tag').exists()).toBe(false)
+    })
+
+    it('says so when the mark cannot be saved, and changes nothing', async () => {
+      const { wrapper, repo } = await open()
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      vi.spyOn(repo, 'setTestRun').mockRejectedValue(new Error('disk full'))
+      await button(wrapper, 'Mark as test run')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('[role="alert"]').text()).toContain('Could not change the test run mark')
+      expect(wrapper.find('.test-tag').exists()).toBe(false)
+      expect(button(wrapper, 'Mark as test run')!.attributes('disabled')).toBeUndefined()
+    })
+  })
 })

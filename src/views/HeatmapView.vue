@@ -3,6 +3,7 @@ import ActivityIcon from '@/components/ActivityIcon.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import RoutesMap from '@/components/RoutesMap.vue'
+import TestRunTag from '@/components/TestRunTag.vue'
 import PeriodStrip from '@/components/PeriodStrip.vue'
 import RunFilterButton from '@/components/RunFilterButton.vue'
 import RunFilterChips from '@/components/RunFilterChips.vue'
@@ -79,6 +80,10 @@ const {
   filtered,
   shownIds,
   options,
+  keepTests,
+  candidates,
+  testCount,
+  onlyHiddenTests,
 } = useRunFilter(periodIds)
 const mode = computed(() => (colors.value ? heatmapMode.value : 'heat'))
 const colorOf = (id: string): RunColor => colors.value?.get(id) ?? NO_PROGRAM
@@ -92,7 +97,9 @@ const legend = computed(() =>
   colors.value ? filterOptions([...shownIds.value], colors.value, programs.value) : null,
 )
 
-const countText = computed(() => formatRunCount(shown.value.length, overviews.value.length))
+const countText = computed(() =>
+  formatRunCount(shown.value.length, keepTests(overviews.value.map((o) => o.runId)).length),
+)
 
 // "Show all runs" in the no-match box: no program filter and the whole time range
 function showEverything() {
@@ -224,6 +231,12 @@ onMounted(loadRoutes)
           <p>No runs in {{ periodLabel(period) }}</p>
           <button class="btn" @click="showAllTime()">Show all time</button>
         </section>
+        <section v-else-if="onlyHiddenTests" class="nomatch" role="status">
+          <p>Only test runs here</p>
+          <button v-if="options" class="btn" @click="runFilter.tests = 'include'">
+            Show test runs
+          </button>
+        </section>
         <section v-else-if="shown.length === 0" class="nomatch" role="status">
           <p>No runs match these filters</p>
           <button class="btn" @click="showEverything()">Show all runs</button>
@@ -242,6 +255,7 @@ onMounted(loadRoutes)
               </span>
               <span class="card__when">
                 {{ formatRunDate(selected.startedAt) }} · {{ formatClock(selected.startedAt) }}
+                <TestRunTag v-if="selected.test" />
               </span>
             </div>
             <div v-if="picked.length > 1" class="pager">
@@ -309,7 +323,8 @@ onMounted(loadRoutes)
     <RunFilterSheet
       v-if="sheetOpen && options"
       :options="options"
-      :total="periodIds.length"
+      :total="candidates.length"
+      :test-count="testCount"
       :summary="countText"
       @close="sheetOpen = false"
     />
