@@ -102,7 +102,7 @@ describe('RunSummaryView', () => {
   describe('activity (#258)', () => {
     const pressed = (wrapper: ReturnType<typeof mount>) =>
       wrapper
-        .findAll('.activity__btn')
+        .findAll('.marks__activity button')
         .filter((b) => b.attributes('aria-pressed') === 'true')
         .map((b) => b.attributes('aria-label'))
 
@@ -524,16 +524,30 @@ describe('RunSummaryView', () => {
   })
 
   describe('test run (#249)', () => {
+    it('puts the tag next to the date, also when the run has a name', async () => {
+      const { wrapper, repo } = await open()
+      await repo.setTestRun('r1', true)
+      const unnamed = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
+      await flushPromises()
+      expect(unnamed.find('.title__line .test-tag').exists()).toBe(true)
+      await repo.renameRun('r1', 'Evening loop')
+      const named = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
+      await flushPromises()
+      expect(named.find('.title__when .test-tag').exists()).toBe(true)
+      expect(named.findAll('.test-tag')).toHaveLength(1)
+      wrapper.unmount()
+    })
+
     it('marks and unmarks the run', async () => {
       const { wrapper, repo } = await open()
       expect(wrapper.find('.test-tag').exists()).toBe(false)
-      await button(wrapper, 'Mark as test run')!.trigger('click')
+      await wrapper.get('[aria-label="Test run"]').trigger('click')
       await flushPromises()
       expect((await repo.getRun('r1'))?.test).toBe(true)
       expect(wrapper.find('.title .test-tag').exists()).toBe(true)
-      expect(wrapper.text()).toContain('Not counted in History')
+      expect(wrapper.get('[aria-label="Test run"]').attributes('aria-pressed')).toBe('true')
 
-      await button(wrapper, 'Not a test run')!.trigger('click')
+      await wrapper.get('[aria-label="Test run"]').trigger('click')
       await flushPromises()
       expect(await repo.getRun('r1')).not.toHaveProperty('test')
       expect(wrapper.find('.test-tag').exists()).toBe(false)
@@ -543,11 +557,11 @@ describe('RunSummaryView', () => {
       const { wrapper, repo } = await open()
       vi.spyOn(console, 'warn').mockImplementation(() => {})
       vi.spyOn(repo, 'setTestRun').mockRejectedValue(new Error('disk full'))
-      await button(wrapper, 'Mark as test run')!.trigger('click')
+      await wrapper.get('[aria-label="Test run"]').trigger('click')
       await flushPromises()
       expect(wrapper.get('[role="alert"]').text()).toContain('Could not change the test run mark')
       expect(wrapper.find('.test-tag').exists()).toBe(false)
-      expect(button(wrapper, 'Mark as test run')!.attributes('disabled')).toBeUndefined()
+      expect(wrapper.get('[aria-label="Test run"]').attributes('disabled')).toBeUndefined()
     })
   })
 })
