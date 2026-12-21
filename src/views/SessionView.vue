@@ -2,6 +2,7 @@
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useLeaveScreen } from '@/composables/useLeaveScreen'
+import TestRunTag from '@/components/TestRunTag.vue'
 import { useSessionDetails } from '@/composables/useSessionDetails'
 import { formatDistanceKm, formatDuration, formatRunDate } from '@/lib/format'
 import { fromBlocks, SESSION_TYPE_LABELS, sessionTitle, stepSummary } from '@/lib/training'
@@ -141,7 +142,9 @@ onMounted(load)
           <li v-for="r in runs" :key="r.id">
             <RouterLink class="row" :to="{ name: 'run-summary', params: { id: r.id } }">
               <span class="row__main">
-                <span class="row__title">{{ formatRunDate(r.startedAt) }}</span>
+                <span class="row__title"
+                  >{{ formatRunDate(r.startedAt) }} <TestRunTag v-if="r.test"
+                /></span>
                 <span class="row__detail">
                   {{ formatDistanceKm(r.distanceM) }} km · {{ formatDuration(r.elapsedMs) }}
                 </span>

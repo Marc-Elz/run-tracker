@@ -10,6 +10,8 @@ import { familyGradient, NO_PROGRAM_COLOR, type FilterOptions } from '@/lib/trai
  */
 defineProps<{
   options: FilterOptions
+  /** Test runs in the period (#249), shown or not */
+  testCount: number
   /** Runs in the period, the count of "All programs" and "All types" */
   total: number
   /** What the picks leave, on the Done button: "3 of 12 runs" */
@@ -17,6 +19,9 @@ defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 const store = useRunFilterStore()
+
+// Rarely needed, so one quiet line until it is tapped or a choice other than Hide is on
+const testsOpen = ref(store.tests !== 'hide')
 
 useBackInterceptor(ref(true), () => emit('close'))
 </script>
@@ -86,6 +91,46 @@ useBackInterceptor(ref(true), () => emit('close'))
             </button>
           </li>
         </template>
+        <template v-if="testCount > 0 || store.tests !== 'hide'">
+          <template v-if="testsOpen">
+            <li class="options__heading">Test runs</li>
+            <li>
+              <button
+                class="option"
+                :aria-pressed="store.tests === 'hide'"
+                @click="store.tests = 'hide'"
+              >
+                <span class="option__name">Hide</span>
+                <span class="option__count" />
+              </button>
+            </li>
+            <li>
+              <button
+                class="option"
+                :aria-pressed="store.tests === 'include'"
+                @click="store.tests = 'include'"
+              >
+                <span class="option__name">Include</span>
+                <span class="option__count">{{ testCount }}</span>
+              </button>
+            </li>
+            <li>
+              <button
+                class="option"
+                :aria-pressed="store.tests === 'only'"
+                @click="store.tests = 'only'"
+              >
+                <span class="option__name">Only</span>
+                <span class="option__count">{{ testCount }}</span>
+              </button>
+            </li>
+          </template>
+          <li v-else>
+            <button class="tests-line" @click="testsOpen = true">
+              {{ testCount }} test {{ testCount === 1 ? 'run' : 'runs' }} hidden · Change
+            </button>
+          </li>
+        </template>
       </ul>
       <button class="btn btn--primary" @click="emit('close')">Done · {{ summary }}</button>
     </div>
@@ -147,6 +192,18 @@ useBackInterceptor(ref(true), () => emit('close'))
   background: none;
   color: #f4f6f8;
   font-size: 1.1rem;
+  text-align: left;
+}
+
+.tests-line {
+  width: 100%;
+  min-height: 3rem;
+  margin-top: 0.5rem;
+  padding: 0 0.5rem;
+  border: 0;
+  background: none;
+  color: #9aa5b1;
+  font-size: 0.9rem;
   text-align: left;
 }
 

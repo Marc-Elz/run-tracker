@@ -106,8 +106,9 @@ async function load() {
 /** The runs are only named in the delete confirmation, so failing here costs nothing else */
 async function countRuns(sessionIds: string[]) {
   try {
-    const done = new Set(await run.doneSessionIds())
-    runCount.value = sessionIds.filter((s) => done.has(s)).length
+    // Not `doneSessionIds`: it leaves out test runs (#249), and those are kept too
+    const withRun = new Set((await run.listFinished()).map((r) => r.sessionId))
+    runCount.value = sessionIds.filter((s) => withRun.has(s)).length
   } catch (err) {
     console.warn('[db] could not count the runs of this program', err)
     runCount.value = null

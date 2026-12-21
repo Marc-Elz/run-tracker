@@ -6,6 +6,7 @@ import { useTrainingStore } from '@/stores/training'
 import { useRunStore } from '@/stores/run'
 import { followedProgramId, setFollowedProgram } from '@/lib/settings'
 import type { RunRecord } from '@/lib/db/runRepository'
+import { realRuns } from '@/lib/testRuns'
 import { expandSteps, type RunStep } from '@/lib/stepProgress'
 import { formatDistanceKm } from '@/lib/format'
 import { offPlanSessions, plannedTotals, weekSummary, type PlannedTotals } from '@/lib/planVsDone'
@@ -34,6 +35,7 @@ const state = ref<'loading' | 'ready' | 'missing' | 'error'>('loading')
 const done = ref<ReadonlySet<string>>(new Set())
 // Sessions marked skipped (#102); empty when they could not be read
 const skipped = ref<ReadonlySet<string>>(new Set())
+/** Without test runs (#249): they never count for a session */
 const finishedRuns = ref<RunRecord[]>([])
 // Steps of every session, read at once (#138); empty when they could not be read
 const steps = ref<ReadonlyMap<string, SessionStep[]>>(new Map())
@@ -149,7 +151,7 @@ async function load() {
     state.value = 'ready'
     // Each of these only adds marks and numbers, so a failure leaves the plain list
     try {
-      finishedRuns.value = await run.listFinished()
+      finishedRuns.value = realRuns(await run.listFinished())
       done.value = new Set(
         finishedRuns.value.flatMap((r) => (r.sessionId === null ? [] : [r.sessionId])),
       )

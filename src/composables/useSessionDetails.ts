@@ -1,6 +1,7 @@
 import { computed, ref, type Ref } from 'vue'
 import type { RunRecord } from '@/lib/db/runRepository'
 import type { ProgramSession, StepBlock } from '@/lib/training'
+import { realRuns } from '@/lib/testRuns'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
 
@@ -16,9 +17,9 @@ export function useSessionDetails(programId: Ref<string>, sessionId: Ref<string>
   const state = ref<'loading' | 'ready' | 'missing' | 'error'>('loading')
   const session = ref<ProgramSession | null>(null)
   const blocks = ref<StepBlock[]>([])
-  // The finished runs linked to this session, newest first (#102)
+  // The finished runs linked to this session, newest first (#102), test runs too
   const runs = ref<RunRecord[]>([])
-  // Has a finished run (#40); null until known, or when it could not be read
+  // Has a finished run (#40) that is not a test run (#249); null until known, or when it could not be read
   const done = ref<boolean | null>(null)
   // Marked skipped (#102); null until known, or when it could not be read
   const skipped = ref<boolean | null>(null)
@@ -37,7 +38,7 @@ export function useSessionDetails(programId: Ref<string>, sessionId: Ref<string>
       blocks.value = await training.loadBlocks(found.id)
       try {
         runs.value = (await run.listFinished()).filter((r) => r.sessionId === found.id)
-        done.value = runs.value.length > 0
+        done.value = realRuns(runs.value).length > 0
       } catch (err) {
         console.warn('[db] could not tell whether this session was run', err)
       }
