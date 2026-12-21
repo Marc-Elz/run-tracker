@@ -69,9 +69,10 @@ afterEach(() => {
 })
 
 describe('Trends (#239)', () => {
-  it('opens on the newest day and week with a run, and the weeks in a row', async () => {
+  it('opens on the newest day and week with a run, and the streak', async () => {
     const w = await open(RUNS)
-    expect(w.findAll('h2').map((h) => h.text())).toEqual(['2 weeks in a row', 'Distance per week'])
+    expect(w.findAll('h2').map((h) => h.text())).toEqual(['Days with a run', 'Distance per week'])
+    expect(w.find('.head__streak').text()).toBe('2-week streak')
     expect(lines(w)[0]).toMatch(/^Sat,? 19 Dec · 8\.0 km · 1 run$/)
     expect(lines(w)[1]).toBe('12.0 km · 2 runs · week of 14 Dec')
     // Each day from Monday 29 Dec 2025 to today, and each week
@@ -93,7 +94,8 @@ describe('Trends (#239)', () => {
   it('follows the shared period, by month when it is long, and keeps the streak', async () => {
     const w = await open(RUNS)
     await button(w, 'All').trigger('click')
-    expect(w.findAll('h2').map((h) => h.text())).toEqual(['2 weeks in a row', 'Distance per month'])
+    expect(w.findAll('h2')[1]!.text()).toBe('Distance per month')
+    expect(w.find('.head__streak').text()).toBe('2-week streak')
     expect(w.findAll('.bar')).toHaveLength(32)
     expect(lines(w)[1]).toBe('18.0 km · 3 runs · Dec 2026')
 
@@ -101,8 +103,14 @@ describe('Trends (#239)', () => {
     const may2024 = 2024 * 12 + 4
     usePeriodStore().choose({ from: may2024, to: may2024 })
     await flushPromises()
-    expect(w.find('h2').text()).toBe('2 weeks in a row')
+    expect(w.find('.head__streak').text()).toBe('2-week streak')
     expect(lines(w)[0]).toMatch(/^Tue,? 14 May 2024 · 9\.0 km · 1 run$/)
+  })
+
+  it('shows no streak after a week off', async () => {
+    const w = await open([finished(at(2026, 12, 8))])
+    expect(w.find('h2').text()).toBe('Days with a run')
+    expect(w.find('.head__streak').exists()).toBe(false)
   })
 
   it('leaves out test runs and bike rides', async () => {
@@ -117,12 +125,12 @@ describe('Trends (#239)', () => {
   it('turns graphs off and on, and remembers it', async () => {
     const w = await open(RUNS)
     await button(w, 'Choose graphs').trigger('click')
-    await button(w, 'Calendar and weeks in a row').trigger('click')
+    await button(w, 'Days with a run').trigger('click')
     expect(w.find('.calendar').exists()).toBe(false)
     expect(loadTrendCards()).toEqual({ calendar: false })
     await button(w, 'Distance per week or month').trigger('click')
     expect(w.text()).toContain('All graphs are off')
-    await button(w, 'Calendar and weeks in a row').trigger('click')
+    await button(w, 'Days with a run').trigger('click')
     expect(w.find('.calendar').exists()).toBe(true)
     // Back at its default, so nothing is stored for it
     expect(loadTrendCards()).toEqual({ distance: false })

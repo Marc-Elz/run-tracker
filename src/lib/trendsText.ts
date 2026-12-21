@@ -13,8 +13,3 @@ export function formatTrendDay(ms: number, now: number, weekday = false): string
     ...(sameYear ? {} : { year: 'numeric' as const }),
   })
 }
-
-export function streakText(weeks: number): string {
-  if (weeks === 0) return 'No run this week or last week'
-  return `${weeks} ${weeks === 1 ? 'week' : 'weeks'} in a row`
-}

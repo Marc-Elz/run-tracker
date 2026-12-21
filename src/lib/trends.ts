@@ -10,7 +10,7 @@ import { realRuns } from '@/lib/testRuns'
 
 /** The cards of the screen, in order, and whether they show until the user chooses */
 export const TREND_CARDS = [
-  { id: 'calendar', label: 'Calendar and weeks in a row', on: true },
+  { id: 'calendar', label: 'Days with a run', on: true },
   { id: 'distance', label: 'Distance per week or month', on: true },
 ] as const
 export type TrendCard = (typeof TREND_CARDS)[number]['id']

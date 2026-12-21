@@ -2,7 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { formatRunCount } from '@/lib/format'
 import { dayLevel, newestWithRuns, type Bucket } from '@/lib/trends'
-import { formatTrendDay, formatTrendKm, streakText } from '@/lib/trendsText'
+import { formatTrendDay, formatTrendKm } from '@/lib/trendsText'
 
 /**
  * A square per day (#239), a column per week from Monday down, brighter for more distance. It
@@ -76,7 +76,10 @@ function pickAt(event: MouseEvent) {
 
 <template>
   <section class="card">
-    <h2>{{ streakText(streak) }}</h2>
+    <div class="head">
+      <h2>Days with a run</h2>
+      <span v-if="streak > 0" class="head__streak">{{ streak }}-week streak</span>
+    </div>
     <p class="card__picked">
       <b>{{ dayText }}</b> · {{ totalText }}
     </p>
@@ -127,6 +130,20 @@ function pickAt(event: MouseEvent) {
 
 <style scoped src="./trendCard.css"></style>
 <style scoped>
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.head__streak {
+  flex: none;
+  color: #a9d1ff;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
 .calendar {
   display: flex;
   gap: 0.5rem;

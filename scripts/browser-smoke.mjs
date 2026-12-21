@@ -400,7 +400,7 @@ try {
   await page.locator('nav a', { hasText: 'Trends' }).click()
   await page.waitForSelector('.trends .bar--picked')
   const trends = await page.locator('.trends').innerText()
-  check('Trends counts the week of the run', trends.includes('1 week in a row') && trends.includes('1 run'))
+  check('Trends counts the week of the run', trends.includes('1-week streak') && trends.includes('1 run'))
   check('no horizontal scroll on Trends', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
   if (shots) await page.screenshot({ path: join(shots, 'trends.png') })
   await page.getByRole('button', { name: 'Choose graphs' }).click()
