@@ -11,6 +11,7 @@ import {
   NO_PROGRAM,
   NO_PROGRAM_COLOR,
   oklchToHex,
+  placeAndType,
   runColors,
   sessionColor,
   toggled,
@@ -150,6 +151,11 @@ describe('runColors', () => {
   it('draws runs without a session, or whose session or program is gone, grey', () => {
     for (const id of ['free', 'deleted', 'orphaned']) expect(colors.get(id)).toEqual(NO_PROGRAM)
     expect(NO_PROGRAM.color).toBe(NO_PROGRAM_COLOR)
+  })
+
+  it('names the place and kind of a run in a program, and nothing without one (#181)', () => {
+    expect(placeAndType(colors.get('r3')!)).toBe('W2 S1 · Long')
+    expect(placeAndType(NO_PROGRAM)).toBeNull()
   })
 
   describe('filter', () => {

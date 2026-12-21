@@ -22,6 +22,7 @@ import RunFilterSheet from '@/components/RunFilterSheet.vue'
 import { useRunFilter } from '@/composables/useRunFilter'
 import { useRunFilterStore } from '@/stores/runFilter'
 import { realRuns } from '@/lib/testRuns'
+import { NO_PROGRAM, placeAndType } from '@/lib/trainingColors'
 import { usePeriodStore } from '@/stores/period'
 import { inPeriod, monthRange, periodLabel } from '@/lib/runPeriod'
 
@@ -58,6 +59,7 @@ const showAllTime = () => range.value && periodStore.showAll(range.value)
 const runFilter = useRunFilterStore()
 const {
   programs,
+  colors,
   load: loadTraining,
   filtered,
   shownIds,
@@ -69,6 +71,24 @@ const {
 } = useRunFilter(computed(() => periodRuns.value.map((r) => r.id)))
 const shownRuns = computed(() => periodRuns.value.filter((r) => shownIds.value.has(r.id)))
 const sheetOpen = ref(false)
+
+// What a row shows of its run's training (#181): the stripe's colour, grey without a program, and
+// the program and session in words. Null while the training data can't be read: grey would then
+// wrongly say "no program"
+const rows = computed(() =>
+  shownRuns.value.map((r) => {
+    if (!colors.value) return { run: r, cue: null }
+    const color = colors.value.get(r.id) ?? NO_PROGRAM
+    return {
+      run: r,
+      cue: {
+        color: color.color,
+        program: programs.value.find((p) => p.id === color.programId)?.name ?? null,
+        place: placeAndType(color),
+      },
+    }
+  }),
+)
 const countText = computed(() =>
   formatRunCount(shownRuns.value.length, keepTests(runs.value.map((r) => r.id)).length),
 )
@@ -172,8 +192,14 @@ onMounted(load)
       </section>
 
       <ul class="list">
-        <li v-for="r in shownRuns" :key="r.id">
+        <li v-for="{ run: r, cue } in rows" :key="r.id">
           <RouterLink :to="{ name: 'run-summary', params: { id: r.id } }" class="row">
+            <span
+              v-if="cue"
+              class="row__stripe"
+              :style="{ background: cue.color }"
+              aria-hidden="true"
+            />
             <span class="row__head">
               <span class="row__when" :class="{ 'row__when--named': r.name }">
                 <ActivityIcon v-if="r.activity === 'ride'" activity="ride" label="Bike ride" />
@@ -181,6 +207,10 @@ onMounted(load)
               </span>
               <span v-if="rowNote(r) || r.test" class="row__date">
                 {{ rowNote(r) }} <TestRunTag v-if="r.test" />
+              </span>
+              <span v-if="cue?.place" class="row__training">
+                <span class="row__program">{{ cue.program }}</span>
+                <span class="row__place">{{ ` · ${cue.place}` }}</span>
               </span>
             </span>
             <span class="row__distance">{{ formatDistanceKm(r.distanceM) }} km</span>
@@ -314,6 +344,7 @@ h1 {
 }
 
 .row {
+  position: relative;
   display: grid;
   grid-template-columns: 1fr auto auto auto;
   grid-template-areas:
@@ -353,6 +384,32 @@ h1 {
 .row__date {
   font-size: 0.85rem;
   color: #9aa5b1;
+}
+
+.row__stripe {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 6px;
+}
+
+/* A long program name is cut; the place and kind stay whole */
+.row__training {
+  display: flex;
+  gap: 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: #c9d1d9;
+}
+
+.row__program {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row__place {
+  flex: none;
 }
 
 .row__distance {

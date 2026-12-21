@@ -5,6 +5,7 @@ import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
 import type { RunRecord } from '@/lib/db/runRepository'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
+import { sessionColor } from '@/lib/trainingColors'
 import { formatClock, formatClockSpan } from '@/lib/format'
 import type { SessionStep } from '@/lib/training'
 import RunSummaryView from '../RunSummaryView.vue'
@@ -441,6 +442,37 @@ describe('RunSummaryView', () => {
       await wrapper.find('.choice').trigger('click')
       await flushPromises()
       expect(wrapper.find('.session__name').text()).toContain('Run 0:05')
+    })
+
+    it("shows the session's colour as in History, and follows the link (#181)", async () => {
+      await plan()
+      const { wrapper } = await open()
+      expect(wrapper.find('.session__stripe').exists()).toBe(false)
+      await button(wrapper, 'Link to a session')!.trigger('click')
+      await flushPromises()
+      await wrapper.find('.choice').trigger('click')
+      await flushPromises()
+      // The first program is blue; its rest day takes no colour, so this is its only session
+      const stripe = wrapper.find<HTMLElement>('.session__stripe').element
+      const expected = document.createElement('span')
+      expected.style.background = sessionColor(0, 0, 1)
+      expect(stripe.style.background).toBe(expected.style.background)
+
+      await button(wrapper, 'Unlink from session')!.trigger('click')
+      await flushPromises()
+      expect(wrapper.find('.session__stripe').exists()).toBe(false)
+    })
+
+    it('still shows the session when its colour cannot be read (#181)', async () => {
+      const { easy } = await plan()
+      const { wrapper, repo } = await open()
+      await repo.setRunSession('r1', easy)
+      await wrapper.unmount()
+      vi.spyOn(useTrainingStore(), 'listAllSessions').mockRejectedValue(new Error('x'))
+      const again = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
+      await flushPromises()
+      expect(again.find('.session__name').text()).toContain('Easy 5 s')
+      expect(again.find('.session__stripe').exists()).toBe(false)
     })
 
     it('unlinks a run from its session', async () => {
