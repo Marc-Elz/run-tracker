@@ -5,6 +5,7 @@ import { mapStyleUrl } from '@/lib/mapStyle'
 import { BLANK_STYLE, loadMapLibre } from '@/lib/mapSetup'
 import type { LngLat, RunSummary } from '@/lib/runSummary'
 import type { PauseRow } from '@/lib/runPauses'
+import { isDimmed, STRETCH_COLORS, type RunPartKind, type Stretch } from '@/lib/runParts'
 
 const props = defineProps<{
   route: Pick<RunSummary, 'lines' | 'start' | 'end' | 'bounds'>
@@ -14,6 +15,10 @@ const props = defineProps<{
   selected?: number | null
   /** Where recording stopped because the app was killed (#81), null when nothing was lost */
   lostSpot?: LngLat | null
+  /** The route split by part of a session run (#152), each in its own colour; none for a free run */
+  stretches?: Stretch[]
+  /** The part picked: stretches outside it are drawn faint */
+  part?: RunPartKind
 }>()
 const emit = defineEmits<{ 'select-pause': [position: number] }>()
 
@@ -40,17 +45,30 @@ function routeData() {
   return {
     line: {
       type: 'FeatureCollection' as const,
-      features: props.route.lines.map((coordinates) => ({
-        type: 'Feature' as const,
-        properties: {},
-        geometry: { type: 'LineString' as const, coordinates },
-      })),
+      features: lineData(),
     },
     ends: {
       type: 'FeatureCollection' as const,
       features: [...point(props.route.start, 'start'), ...point(props.route.end, 'end')],
     },
   }
+}
+
+/** One line per stretch of a session run, or the plain route in the main colour */
+function lineData() {
+  const stretches: Stretch[] = props.stretches?.length
+    ? props.stretches
+    : [{ kind: 'main', lines: props.route.lines }]
+  return stretches.flatMap((stretch) =>
+    stretch.lines.map((coordinates) => ({
+      type: 'Feature' as const,
+      properties: {
+        kind: stretch.kind,
+        dim: isDimmed(stretch.kind, props.part ?? 'full'),
+      },
+      geometry: { type: 'LineString' as const, coordinates },
+    })),
+  )
 }
 
 function pauseData() {
@@ -95,7 +113,19 @@ function drawRoute() {
     type: 'line',
     source: 'route',
     layout: { 'line-cap': 'round', 'line-join': 'round' },
-    paint: { 'line-color': '#f5c451', 'line-width': 5 },
+    paint: {
+      'line-color': [
+        'match',
+        ['get', 'kind'],
+        'edge',
+        STRETCH_COLORS.edge,
+        'rest',
+        STRETCH_COLORS.rest,
+        STRETCH_COLORS.main,
+      ],
+      'line-opacity': ['case', ['get', 'dim'], 0.3, 1],
+      'line-width': 5,
+    },
   })
   // Auto-pauses (#154): orange, so they stand out on the amber line; larger when selected
   map.addSource('route-pauses', { type: 'geojson', data: pauseData() })
@@ -184,6 +214,15 @@ watch(
     source?.setData(pauseData())
     const spot = props.pauses?.find((p) => p.position === props.selected)?.spot
     if (spot) map.easeTo({ center: spot, duration: 400 })
+  },
+)
+
+// Another part picked (#152): redraw the line, faint outside the part; the view does not move
+watch(
+  () => [props.stretches, props.part] as const,
+  () => {
+    const source = map?.getSource('route') as GeoJSONSource | undefined
+    source?.setData({ type: 'FeatureCollection', features: lineData() })
   },
 )
 
