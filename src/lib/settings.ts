@@ -285,6 +285,29 @@ export function setHeatmapMode(mode: HeatmapMode) {
   }
 }
 
+const PACE_UNIT_KEY = 'run-tracker.pace-unit'
+export type PaceUnit = 'pace' | 'speed'
+
+/** Run details show pace (min/km) or speed (km/h) (#218); pace at first */
+export function loadPaceUnit(): PaceUnit {
+  try {
+    return localStorage.getItem(PACE_UNIT_KEY) === 'speed' ? 'speed' : 'pace'
+  } catch {
+    return 'pace'
+  }
+}
+
+export const paceUnit = ref<PaceUnit>(loadPaceUnit())
+
+export function setPaceUnit(unit: PaceUnit) {
+  paceUnit.value = unit
+  try {
+    localStorage.setItem(PACE_UNIT_KEY, unit)
+  } catch (err) {
+    console.warn('Could not save settings', err)
+  }
+}
+
 const RUN_PERIOD_KEY = 'run-tracker.run-period'
 
 /** The period the heatmap and History open on (#229): the last year unless changed */

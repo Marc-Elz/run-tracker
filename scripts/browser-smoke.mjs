@@ -179,6 +179,19 @@ try {
   })
   check('an hour-long time still fits its column at 360 px', hourSlack >= 0, `${hourSlack}px to spare`)
   if (shots) await page.screenshot({ path: join(shots, 'summary.png') })
+  // Tapping a pace stat switches both and the splits to km/h, and back (#218)
+  const paceStats = page.locator('.summary .stat--button')
+  const splitPace = page.locator('.summary .split__pace').first()
+  await paceStats.first().click()
+  const speedTiles = await paceStats.evaluateAll((tiles) =>
+    tiles.map((tile) => ({ text: tile.innerText.replace(/\n+/g, ' '), over: tile.scrollWidth - tile.clientWidth })),
+  )
+  check('tapping the pace shows speed in both stats', speedTiles.length === 2 && speedTiles.every((t) => /^\d+\.\d .*speed \(km\/h\)$/i.test(t.text)), speedTiles.map((t) => t.text).join(' | '))
+  check('the speed stats fit their columns at 360 px', speedTiles.every((t) => t.over <= 0))
+  check('the splits show km/h too', (await splitPace.innerText()).endsWith(' km/h'), await splitPace.innerText())
+  if (shots) await page.screenshot({ path: join(shots, 'summary-speed.png') })
+  await paceStats.last().click()
+  check('tapping again shows pace', (await splitPace.innerText()).endsWith(' /km') && (await paceStats.first().innerText()).toLowerCase().includes('pace'))
 
   // GPX download
   const [download] = await Promise.all([

@@ -15,6 +15,7 @@ import {
   formatDuration,
   formatPace,
   formatRunDate,
+  formatSpeed,
   MAX_RUN_NAME_LENGTH,
   runTitle,
 } from '@/lib/format'
@@ -37,6 +38,7 @@ import {
 import type { Activity, RunRecord, StoredPoint } from '@/lib/db/runRepository'
 import { pauseList, type PauseRow } from '@/lib/runPauses'
 import { recordingGap } from '@/lib/lostRecording'
+import { paceUnit, setPaceUnit } from '@/lib/settings'
 
 const run = useRunStore()
 const route = useRoute()
@@ -61,6 +63,27 @@ const splits = computed(() => (part.value ? buildSplits(part.value.segments) : [
 const canExport = computed(
   () => !part.value || part.value.kind === 'full' || partHasRoute(part.value),
 )
+// Pace or speed (#218): a tap on either stat switches both and the splits, for every run
+const showSpeed = computed(() => paceUnit.value === 'speed')
+const paceStats = computed(() => {
+  if (!stats.value) return []
+  const { avgPaceSecPerKm, movingPaceSecPerKm } = stats.value
+  return [
+    { name: 'Avg', secPerKm: avgPaceSecPerKm },
+    { name: 'Moving', secPerKm: movingPaceSecPerKm },
+  ].map(({ name, secPerKm }) => ({
+    name,
+    value: showSpeed.value ? formatSpeed(secPerKm) : formatPace(secPerKm),
+    label: showSpeed.value ? `${name} speed (km/h)` : `${name} pace (min/km)`,
+  }))
+})
+const formatSplitPace = (secPerKm: number | null) =>
+  showSpeed.value ? `${formatSpeed(secPerKm)} km/h` : `${formatPace(secPerKm)} /km`
+
+function togglePaceUnit() {
+  setPaceUnit(showSpeed.value ? 'pace' : 'speed')
+}
+
 // The legend lists only the colours on the map
 const legend = computed(() => [...new Set(runParts.value.stretches.map((s) => s.kind))])
 // Auto-pauses (#154): the list, their total, and the one shown on the map
@@ -396,14 +419,17 @@ onMounted(loadRun)
           <span class="stat__value">{{ formatDuration(stats.movingMs) }}</span>
           <span class="stat__label">Moving time</span>
         </div>
-        <div class="stat">
-          <span class="stat__value">{{ formatPace(stats.avgPaceSecPerKm) }}</span>
-          <span class="stat__label">Avg pace (min/km)</span>
-        </div>
-        <div class="stat">
-          <span class="stat__value">{{ formatPace(stats.movingPaceSecPerKm) }}</span>
-          <span class="stat__label">Moving pace (min/km)</span>
-        </div>
+        <button
+          v-for="p in paceStats"
+          :key="p.name"
+          type="button"
+          class="stat stat--button"
+          :aria-label="`${p.label}: ${p.value}. Show ${showSpeed ? 'pace' : 'speed'}`"
+          @click="togglePaceUnit()"
+        >
+          <span class="stat__value">{{ p.value }}</span>
+          <span class="stat__label">{{ p.label }}</span>
+        </button>
       </section>
 
       <RunSessionLink
@@ -422,7 +448,7 @@ onMounted(loadRun)
             <span class="split__km">
               {{ split.partial ? formatDistanceKm(split.distanceM) : split.km }} km
             </span>
-            <span class="split__pace">{{ formatPace(split.paceSecPerKm) }} /km</span>
+            <span class="split__pace">{{ formatSplitPace(split.paceSecPerKm) }}</span>
             <span class="split__time">{{ formatDuration(split.durationMs) }}</span>
           </li>
         </ol>
@@ -728,6 +754,15 @@ onMounted(loadRun)
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+
+/* Average and moving pace: a tap switches to km/h and back (#218); looks like the other stats */
+.stat--button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
 }
 
 .stat__value {
