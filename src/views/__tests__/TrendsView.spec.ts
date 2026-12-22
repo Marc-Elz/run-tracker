@@ -69,6 +69,13 @@ afterEach(() => {
 })
 
 describe('Trends (#239)', () => {
+  // The two cards of #266 have their own tests below
+  beforeEach(() => {
+    setTrendCard('pace', false)
+    setTrendCard('longest', false)
+    setTrendCard('distance', true)
+  })
+
   it('opens on the newest day and week with a run, and the streak', async () => {
     const w = await open(RUNS)
     expect(w.findAll('h2').map((h) => h.text())).toEqual(['Days with a run', 'Distance per week'])
@@ -127,18 +134,24 @@ describe('Trends (#239)', () => {
     await button(w, 'Choose graphs').trigger('click')
     await button(w, 'Days with a run').trigger('click')
     expect(w.find('.calendar').exists()).toBe(false)
-    expect(loadTrendCards()).toEqual({ calendar: false })
+    expect(loadTrendCards()).toEqual({
+      calendar: false,
+      pace: false,
+      longest: false,
+      distance: true,
+    })
     await button(w, 'Distance per week or month').trigger('click')
     expect(w.text()).toContain('All graphs are off')
     await button(w, 'Days with a run').trigger('click')
     expect(w.find('.calendar').exists()).toBe(true)
     // Back at its default, so nothing is stored for it
-    expect(loadTrendCards()).toEqual({ distance: false })
+    expect(loadTrendCards()).toEqual({ pace: false, longest: false })
     await button(w, 'Done').trigger('click')
     expect(w.find('[role="dialog"]').exists()).toBe(false)
   })
 
   it('reads an unusable stored choice as the defaults', () => {
+    trendCards.value = {}
     for (const stored of ['{', '"x"', '{"calendar":"no","other":false}']) {
       localStorage.setItem('run-tracker.trend-cards', stored)
       expect(loadTrendCards()).toEqual({})
@@ -174,6 +187,130 @@ describe('Trends (#239)', () => {
     await button(w, 'Retry').trigger('click')
     await flushPromises()
     expect(w.find('.bar').exists()).toBe(true)
+    warn.mockRestore()
+  })
+})
+
+describe('Running pace and longest unbroken run (#266)', () => {
+  /** 5 min walking, then `runMin` running at 6:00 /km, a fix every 5 s */
+  function points(startedAt: number, runMin: number) {
+    let metres = 0
+    return Array.from({ length: (5 + runMin) * 12 + 1 }, (_, i) => {
+      if (i > 0) metres += 5 * (i <= 60 ? 1.4 : 1000 / 360)
+      return { segment: 0, lat: 53 + metres / 111_195, lon: 6, timestamp: startedAt + i * 5000 }
+    })
+  }
+  const jog = (startedAt: number, runMin: number, extra: Partial<RunRecord> = {}) => ({
+    run: finished(startedAt, 420 + (runMin * 60_000) / 360, {
+      elapsedMs: (5 + runMin) * 60_000,
+      ...extra,
+    }),
+    points: points(startedAt, runMin),
+  })
+
+  async function openWith(runs: ReturnType<typeof jog>[]) {
+    const repo = createMemoryRunRepository()
+    for (const { run, points } of runs) await repo.importRun(run, points)
+    useRunStore().useRepository(repo)
+    const loadPoints = vi.spyOn(repo, 'loadPoints')
+    return { w: mount(TrendsView), loadPoints }
+  }
+  const settled = (w: VueWrapper) =>
+    vi.waitFor(() => {
+      expect(w.text()).not.toContain('Loading…')
+      expect(w.text()).not.toContain('Working out')
+      expect(w.find('h2').exists()).toBe(true)
+    })
+  const JOGS = [
+    jog(at(2026, 11, 24), 10),
+    jog(at(2026, 12, 1), 12),
+    jog(at(2026, 12, 15), 10),
+    jog(at(2026, 12, 19), 20),
+  ]
+
+  it('shows both by default, and distance only once it is chosen', async () => {
+    const { w } = await openWith(JOGS)
+    await settled(w)
+    const titles = () => w.findAll('h2').map((h) => h.text())
+    expect(titles()).toEqual(['Days with a run', 'Pace while running', 'Longest unbroken run'])
+    expect(lines(w)[1]).toMatch(/^6:0\d \/km · week of 14 Dec$/)
+    expect(w.find('.legend').text()).toMatch(/Running 6:0\d.*Whole run 6:\d\d/)
+    expect(lines(w)[2]).toBe('20 min · week of 14 Dec')
+
+    await button(w, 'Choose graphs').trigger('click')
+    await button(w, 'Distance per week or month').trigger('click')
+    expect(titles()).toContain('Distance per week')
+  })
+
+  it('breaks both lines at a week without runs, and says so when it is picked', async () => {
+    const { w } = await openWith(JOGS)
+    await settled(w)
+    // Two weeks in a row, a week off, and the week of 14 Dec on its own
+    expect(w.findAll('.pace--running polyline')).toHaveLength(1)
+    expect(w.findAll('.pace--whole polyline')).toHaveLength(1)
+    expect(w.findAll('.pace--running circle')).toHaveLength(3)
+
+    const [, pace, longest] = w.findAll('[role="slider"]')
+    await pace!.trigger('keydown', { key: 'ArrowLeft' })
+    expect(lines(w)[1]).toBe('no runs · week of 7 Dec')
+    expect(w.find('.legend').text()).toContain('Running –')
+    await longest!.trigger('keydown', { key: 'ArrowLeft' })
+    expect(lines(w)[2]).toBe('no runs · week of 7 Dec')
+    const bars = w.findAll('.bar')
+    expect(bars[bars.length - 3]!.attributes('height')).toBe('0')
+  })
+
+  it('leaves out test runs and bike rides, without reading their points', async () => {
+    const { w, loadPoints } = await openWith([
+      ...JOGS,
+      jog(at(2026, 12, 16), 40, { activity: 'ride' }),
+      jog(at(2026, 12, 17), 50, { test: true }),
+    ])
+    await settled(w)
+    expect(lines(w)[2]).toBe('20 min · week of 14 Dec')
+    expect(loadPoints).toHaveBeenCalledTimes(4)
+  })
+
+  it('does not read any points while both are off', async () => {
+    setTrendCard('pace', false)
+    setTrendCard('longest', false)
+    const { w, loadPoints } = await openWith(JOGS)
+    await flushPromises()
+    expect(loadPoints).not.toHaveBeenCalled()
+    await button(w, 'Choose graphs').trigger('click')
+    await button(w, 'Longest unbroken run').trigger('click')
+    await settled(w)
+    expect(lines(w)[1]).toBe('20 min · week of 14 Dec')
+  })
+
+  it('says so when there is no running in the period', async () => {
+    const { w } = await openWith([jog(at(2026, 12, 15), 0)])
+    await settled(w)
+    expect(w.text().match(/No running in this period/g)).toHaveLength(2)
+  })
+
+  it('names runs that could not be read', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { w, loadPoints } = await openWith(JOGS)
+    loadPoints.mockRejectedValueOnce(new Error('disk'))
+    await settled(w)
+    expect(w.findAll('.card__note').map((n) => n.text())).toEqual([
+      '1 run could not be read',
+      '1 run could not be read',
+    ])
+    warn.mockRestore()
+  })
+
+  it('offers a retry on these cards only, when nothing could be loaded', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const load = vi.spyOn(useRunStore(), 'loadEfforts').mockRejectedValueOnce(new Error('locked'))
+    const { w } = await openWith(JOGS)
+    await settled(w)
+    expect(w.find('.calendar').exists()).toBe(true)
+    expect(w.text().match(/Could not load this graph/g)).toHaveLength(2)
+    await button(w, 'Retry').trigger('click')
+    await vi.waitFor(() => expect(lines(w)[2]).toBe('20 min · week of 14 Dec'))
+    expect(load).toHaveBeenCalledTimes(2)
     warn.mockRestore()
   })
 })

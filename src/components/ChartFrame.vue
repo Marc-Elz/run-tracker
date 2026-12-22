@@ -10,8 +10,10 @@ import { fitLabels, scale } from '@/lib/chart'
 const props = defineProps<{
   /** How many bars or points there are */
   count: number
-  /** Values of the grid lines, low to high */
+  /** Values of the grid lines, bottom to top */
   ticks: number[]
+  /** How a grid line's value is written; as it is when left out */
+  formatTick?: (value: number) => string
   /** One per place, '' for none; those that don't fit are left out */
   labels: string[]
   /** What the graph shows, for a screen reader */
@@ -22,10 +24,15 @@ const props = defineProps<{
 const picked = defineModel<number>({ required: true })
 
 const HEIGHT = 176
-const LEFT = 30
 const TOP = 8
 const BOTTOM = 150
 const LABEL_GAP = 38
+
+const tickTexts = computed(() =>
+  props.ticks.map((tick) => props.formatTick?.(tick) ?? String(tick)),
+)
+/** Room for the grid lines' values: 30 px, more when one is as long as "10:00" */
+const left = computed(() => Math.max(30, 8 + 6 * Math.max(...tickTexts.value.map((t) => t.length))))
 
 const svg = ref<SVGSVGElement | null>(null)
 /** Until it is measured: a 360 px phone without the screen's margins */
@@ -41,8 +48,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
-const step = computed(() => (width.value - LEFT) / props.count)
-const x = (index: number) => LEFT + step.value * (index + 0.5)
+const step = computed(() => (width.value - left.value) / props.count)
+const x = (index: number) => left.value + step.value * (index + 0.5)
 const y = computed(() =>
   scale([props.ticks[0]!, props.ticks[props.ticks.length - 1]!], [BOTTOM, TOP]),
 )
@@ -53,8 +60,8 @@ function pick(index: number) {
 }
 
 function pickAt(event: MouseEvent) {
-  const { left } = svg.value!.getBoundingClientRect()
-  pick(Math.floor((event.clientX - left - LEFT) / step.value))
+  const box = svg.value!.getBoundingClientRect()
+  pick(Math.floor((event.clientX - box.left - left.value) / step.value))
 }
 
 /** Where a press began; picking waits until it moves clearly sideways, so scrolling the page
@@ -96,9 +103,9 @@ function move(event: PointerEvent) {
     @keydown.left.prevent="pick(picked - 1)"
     @keydown.right.prevent="pick(picked + 1)"
   >
-    <g v-for="tick in ticks" :key="tick">
-      <line class="chart__grid" :x1="LEFT" :x2="width" :y1="y(tick)" :y2="y(tick)" />
-      <text :x="LEFT - 6" :y="y(tick) + 4" text-anchor="end">{{ tick }}</text>
+    <g v-for="(tick, i) in ticks" :key="tick">
+      <line class="chart__grid" :x1="left" :x2="width" :y1="y(tick)" :y2="y(tick)" />
+      <text :x="left - 6" :y="y(tick) + 4" text-anchor="end">{{ tickTexts[i] }}</text>
     </g>
     <line class="chart__cursor" :x1="x(picked)" :x2="x(picked)" :y1="TOP" :y2="BOTTOM" />
     <slot :x="x" :y="y" :step="step" :bottom="BOTTOM" />

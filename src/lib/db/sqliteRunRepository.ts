@@ -1,5 +1,6 @@
 import type { TrackPoint } from '@/lib/geo'
 import type { RouteOverview } from '@/lib/routeOverview'
+import type { RunEffort } from '@/lib/runEffort'
 import type { RunStep, RunStepKind } from '@/lib/stepProgress'
 import type { PauseKind, RunPause } from '@/lib/runPauses'
 import type { TargetKind } from '@/lib/training'
@@ -70,6 +71,16 @@ export function toRouteOverview(row: Row): RouteOverview {
       row.bounds === null || row.bounds === undefined
         ? null
         : (JSON.parse(String(row.bounds)) as RouteOverview['bounds']),
+  }
+}
+
+export function toRunEffort(row: Row): RunEffort {
+  return {
+    runId: String(row.run_id),
+    algo: Number(row.algo),
+    runningMs: Number(row.running_ms),
+    runningM: Number(row.running_m),
+    longestMs: Number(row.longest_ms),
   }
 }
 
@@ -372,6 +383,19 @@ export function createSqliteRunRepository(db: SqlConnection): RunRepository {
       await db.run(
         `INSERT OR REPLACE INTO route_overview (run_id, algo, lines, bounds) VALUES (?, ?, ?, ?)`,
         [o.runId, o.algo, JSON.stringify(o.lines), o.bounds ? JSON.stringify(o.bounds) : null],
+      )
+    },
+    async readEfforts() {
+      const result = await db.query(
+        `SELECT e.* FROM run_effort e JOIN runs r ON r.id = e.run_id WHERE r.status = 'finished'`,
+      )
+      return (result.values ?? []).map(toRunEffort)
+    },
+    async saveEffort(e) {
+      await db.run(
+        `INSERT OR REPLACE INTO run_effort (run_id, algo, running_ms, running_m, longest_ms)
+         VALUES (?, ?, ?, ?, ?)`,
+        [e.runId, e.algo, e.runningMs, e.runningM, e.longestMs],
       )
     },
   }

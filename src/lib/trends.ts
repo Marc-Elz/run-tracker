@@ -1,17 +1,21 @@
 /**
- * What the Trends screen shows (#239): distance per day, week and month, and the number of weeks
- * in a row with a run. Days are stepped as calendar dates, never by adding 24 hours, so the clock
+ * What the Trends screen shows (#239, #266): distance per day, week and month, running pace and
+ * longest unbroken run per week and month, and the number of weeks in a row with a run. Days are stepped as calendar dates, never by adding 24 hours, so the clock
  * change can't move a run to another day. All in the phone's time zone. Pure.
  */
 import type { RunRecord } from '@/lib/db/runRepository'
 import { startOfWeek } from '@/lib/historyStats'
+import type { RunEffort } from '@/lib/runEffort'
 import { monthOf, type Period } from '@/lib/runPeriod'
+import { paceSecPerKm } from '@/lib/runStats'
 import { realRuns } from '@/lib/testRuns'
 
 /** The cards of the screen, in order, and whether they show until the user chooses */
 export const TREND_CARDS = [
   { id: 'calendar', label: 'Days with a run', on: true },
-  { id: 'distance', label: 'Distance per week or month', on: true },
+  { id: 'pace', label: 'Pace while running', on: true },
+  { id: 'longest', label: 'Longest unbroken run', on: true },
+  { id: 'distance', label: 'Distance per week or month', on: false },
 ] as const
 export type TrendCard = (typeof TREND_CARDS)[number]['id']
 
@@ -80,25 +84,79 @@ export function dayTotals(runs: readonly RunRecord[], span: DaySpan): Bucket[] {
 export const bucketUnit = (period: Period): 'week' | 'month' =>
   period.to - period.from < MAX_MONTHS_IN_WEEKS ? 'week' : 'month'
 
-/** Every week, or every month of a longer period, those without runs included */
-export function distanceBuckets(
+/** The start of the week or month a run falls in, whichever the period is drawn in */
+const bucketStart = (period: Period) =>
+  bucketUnit(period) === 'week' ? startOfWeek : (ms: number) => monthStart(monthOf(ms))
+
+/** The start of every week, or every month of a longer period, those without runs included */
+function bucketStarts(period: Period, span: DaySpan): number[] {
+  const starts: number[] = []
+  if (bucketUnit(period) === 'week') {
+    for (let week = span.from; week <= span.to; week = dayAfter(week, 7)) starts.push(week)
+  } else {
+    for (let month = period.from; month <= period.to; month++) starts.push(monthStart(month))
+  }
+  return starts
+}
+
+export const distanceBuckets = (
   runs: readonly RunRecord[],
   period: Period,
   span: DaySpan,
-): Bucket[] {
-  const buckets: Bucket[] = []
-  if (bucketUnit(period) === 'week') {
-    const totalOf = totalsBy(runs, startOfWeek)
-    for (let week = span.from; week <= span.to; week = dayAfter(week, 7)) {
-      buckets.push(totalOf(week))
-    }
-  } else {
-    const totalOf = totalsBy(runs, (ms) => monthStart(monthOf(ms)))
-    for (let month = period.from; month <= period.to; month++) {
-      buckets.push(totalOf(monthStart(month)))
-    }
+): Bucket[] => bucketStarts(period, span).map(totalsBy(runs, bucketStart(period)))
+
+/** The running of one week or month (#266) */
+export interface EffortBucket {
+  /** Midnight at its start */
+  start: number
+  /** All runs in it, walks included */
+  count: number
+  /** Pace while running, null when no run has enough running for a pace */
+  runningPace: number | null
+  /** Pace of the same runs with their walking, as in History; null together with `runningPace` */
+  wholePace: number | null
+  longestMs: number
+}
+
+/** A run with less running than this says nothing about running pace */
+const MIN_RUNNING_MS = 60_000
+
+/** Running pace and longest unbroken run on the same weeks or months as `distanceBuckets` */
+export function effortBuckets(
+  runs: readonly RunRecord[],
+  efforts: ReadonlyMap<string, RunEffort>,
+  period: Period,
+  span: DaySpan,
+): EffortBucket[] {
+  const startOf = bucketStart(period)
+  const runsByStart = new Map<number, RunRecord[]>()
+  for (const run of runs) {
+    const start = startOf(run.startedAt)
+    runsByStart.set(start, [...(runsByStart.get(start) ?? []), run])
   }
-  return buckets
+  return bucketStarts(period, span).map((start) => {
+    const inBucket = runsByStart.get(start) ?? []
+    const running = { ms: 0, metres: 0 }
+    const whole = { ms: 0, metres: 0 }
+    let longestMs = 0
+    for (const run of inBucket) {
+      const effort = efforts.get(run.id)
+      if (!effort) continue
+      longestMs = Math.max(longestMs, effort.longestMs)
+      if (effort.runningMs < MIN_RUNNING_MS) continue
+      running.ms += effort.runningMs
+      running.metres += effort.runningM
+      whole.ms += run.elapsedMs
+      whole.metres += run.distanceM
+    }
+    return {
+      start,
+      count: inBucket.length,
+      runningPace: paceSecPerKm(running.ms, running.metres),
+      wholePace: paceSecPerKm(whole.ms, whole.metres),
+      longestMs,
+    }
+  })
 }
 
 /**
@@ -129,8 +187,8 @@ export function longestDay(runs: readonly RunRecord[]): number {
   return runs.reduce((max, r) => Math.max(max, totalOf(startOfDay(r.startedAt)).distanceM), 0)
 }
 
-/** The newest one with a run, picked when a graph opens; the last one when none has */
-export function newestWithRuns(buckets: readonly Bucket[]): number {
-  for (let i = buckets.length - 1; i >= 0; i--) if (buckets[i]!.count > 0) return i
-  return buckets.length - 1
+/** The newest one that has something to show, picked when a graph opens; the last when none has */
+export function newestWith<T>(items: readonly T[], hasValue: (item: T) => boolean): number {
+  for (let i = items.length - 1; i >= 0; i--) if (hasValue(items[i]!)) return i
+  return items.length - 1
 }

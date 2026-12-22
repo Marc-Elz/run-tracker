@@ -1,26 +1,31 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import ChooseGraphsSheet from '@/components/ChooseGraphsSheet.vue'
-import DistanceBars from '@/components/DistanceBars.vue'
+import PaceLines from '@/components/PaceLines.vue'
 import PeriodStrip from '@/components/PeriodStrip.vue'
 import RunCalendar from '@/components/RunCalendar.vue'
+import TrendBars from '@/components/TrendBars.vue'
+import TrendMessage from '@/components/TrendMessage.vue'
 import type { RunRecord } from '@/lib/db/runRepository'
+import type { RunEffort } from '@/lib/runEffort'
 import { inPeriod, monthRange, periodLabel } from '@/lib/runPeriod'
 import { isTrendCardOn } from '@/lib/settings'
 import {
   bucketUnit,
   dayTotals,
   distanceBuckets,
+  effortBuckets,
   longestDay,
   TREND_CARDS,
   trendRuns,
   trendSpan,
   weekStreak,
 } from '@/lib/trends'
+import { distanceBar, longestBar } from '@/lib/trendsText'
 import { usePeriodStore } from '@/stores/period'
 import { useRunStore } from '@/stores/run'
 
-/** Graphs of how regularly and how much I run (#239), over the period shared with History */
+/** Graphs of how regularly, how much and how fast I run (#239, #266), over the period shared with History */
 const run = useRunStore()
 const periodStore = usePeriodStore()
 
@@ -51,13 +56,73 @@ const until = computed(() =>
 )
 const span = computed(() => (period.value ? trendSpan(period.value, until.value) : null))
 const days = computed(() => (span.value ? dayTotals(counted.value, span.value) : []))
-const buckets = computed(() =>
-  period.value && span.value ? distanceBuckets(counted.value, period.value, span.value) : [],
+const distanceBars = computed(() =>
+  period.value && span.value
+    ? distanceBuckets(counted.value, period.value, span.value).map(distanceBar)
+    : [],
 )
 const longestM = computed(() => longestDay(counted.value))
 // Over all runs: a shorter period must not shorten the row of weeks
 const streak = computed(() => weekStreak(counted.value, loadedAt.value))
 const anyCardOn = computed(() => TREND_CARDS.some((c) => isTrendCardOn(c.id)))
+
+// Running pace and longest run (#266) need every GPS point, so they load after the rest, and only
+// when one of their cards is on
+type EffortLoad =
+  | { state: 'loading'; progress: { done: number; total: number } | null }
+  | { state: 'error' }
+  | { state: 'ready'; efforts: Map<string, RunEffort>; failed: number }
+const effortLoad = shallowRef<EffortLoad>({ state: 'loading', progress: null })
+const needsEfforts = computed(
+  () => counted.value.length > 0 && (isTrendCardOn('pace') || isTrendCardOn('longest')),
+)
+let left = false
+onBeforeUnmount(() => (left = true))
+
+async function loadEfforts() {
+  effortLoad.value = { state: 'loading', progress: null }
+  try {
+    const { efforts, failed } = await run.loadEfforts(counted.value, {
+      onProgress: (done, total) =>
+        (effortLoad.value = { state: 'loading', progress: { done, total } }),
+      stopped: () => left,
+    })
+    effortLoad.value = { state: 'ready', efforts, failed }
+  } catch (err) {
+    console.warn('[db] could not load running paces', err)
+    effortLoad.value = { state: 'error' }
+  }
+}
+// Once: turning a card off and on again finds the numbers still there
+const stopWaiting = watch(needsEfforts, (needed) => {
+  if (!needed) return
+  stopWaiting()
+  void loadEfforts()
+})
+
+const efforts = computed(() =>
+  period.value && span.value && effortLoad.value.state === 'ready'
+    ? effortBuckets(counted.value, effortLoad.value.efforts, period.value, span.value)
+    : [],
+)
+const longestBars = computed(() => efforts.value.map(longestBar))
+const hasPace = computed(() => efforts.value.some((b) => b.runningPace !== null))
+const hasLongest = computed(() => efforts.value.some((b) => b.longestMs > 0))
+const effortNote = computed(() => {
+  const load = effortLoad.value
+  if (load.state !== 'ready' || load.failed === 0) return undefined
+  return `${load.failed} ${load.failed === 1 ? 'run' : 'runs'} could not be read`
+})
+
+/** What the two cards say instead of their graph */
+const effortMessage = computed(() => {
+  const load = effortLoad.value
+  if (load.state === 'error') return 'Could not load this graph'
+  if (load.state === 'ready') return effortNote.value ?? 'No running in this period'
+  return load.progress
+    ? `Working out runs… ${load.progress.done} / ${load.progress.total}`
+    : 'Loading…'
+})
 
 async function load() {
   loading.value = true
@@ -116,9 +181,43 @@ onMounted(load)
           :streak="streak"
           :now="loadedAt"
         />
-        <DistanceBars
+        <template v-if="isTrendCardOn('pace')">
+          <PaceLines
+            v-if="hasPace"
+            :buckets="efforts"
+            :unit="bucketUnit(period)"
+            :now="loadedAt"
+            :note="effortNote"
+          />
+          <TrendMessage
+            v-else
+            title="Pace while running"
+            :text="effortMessage"
+            :retry="effortLoad.state === 'error'"
+            @retry="loadEfforts()"
+          />
+        </template>
+        <template v-if="isTrendCardOn('longest')">
+          <TrendBars
+            v-if="hasLongest"
+            title="Longest unbroken run"
+            :bars="longestBars"
+            :unit="bucketUnit(period)"
+            :now="loadedAt"
+            :note="effortNote"
+          />
+          <TrendMessage
+            v-else
+            title="Longest unbroken run"
+            :text="effortMessage"
+            :retry="effortLoad.state === 'error'"
+            @retry="loadEfforts()"
+          />
+        </template>
+        <TrendBars
           v-if="isTrendCardOn('distance')"
-          :buckets="buckets"
+          :title="`Distance per ${bucketUnit(period)}`"
+          :bars="distanceBars"
           :unit="bucketUnit(period)"
           :now="loadedAt"
         />
