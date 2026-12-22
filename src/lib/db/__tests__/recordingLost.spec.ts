@@ -78,7 +78,7 @@ describe.skipIf(!nodeSqlite)('recording lost column on real SQLite', () => {
         VALUES ('r', 0, 'auto', 1, 2, 0)`,
     )
 
-    expect(await migrate(db)).toBe(14)
+    expect(await migrate(db)).toBe(MIGRATIONS.length)
     const runs = createSqliteRunRepository(db)
     expect(await runs.getRun('r')).toMatchObject({ id: 'r', distanceM: 10, recordingLostAt: null })
     expect(await runs.loadPoints('r')).toHaveLength(1)

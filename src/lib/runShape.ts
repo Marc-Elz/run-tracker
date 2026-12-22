@@ -32,12 +32,28 @@ const EVEN_RUN_MPS = 1.95
 const mean = (values: readonly number[], fallback: number) =>
   values.length === 0 ? fallback : values.reduce((sum, v) => sum + v, 0) / values.length
 
-/** The speed in the middle of every cell; pauses between segments are left out */
-function cellSpeeds(segments: readonly TrackPoint[][]): number[] {
+/** `CELL_S` seconds of a run; the last one can be shorter */
+export interface RunCell {
+  /** True while running, false while walking or standing still */
+  run: boolean
+  seconds: number
+  metres: number
+}
+
+export interface RunCells {
+  cells: RunCell[]
+  /** Where the run was paused, in seconds from its start without the pauses */
+  pausesAt: number[]
+}
+
+/** The cells with the speed around the middle of each; pauses between segments are left out */
+function measureCells(segments: readonly TrackPoint[][]) {
   const times = [0]
   const metres = [0]
+  const pausesAt: number[] = []
   for (const segment of segments) {
     const points = acceptedPoints(segment)
+    if (points.length > 1 && times.length > 1) pausesAt.push(times[times.length - 1]!)
     for (let i = 1; i < points.length; i++) {
       const last = times.length - 1
       times.push(times[last]! + (points[i]!.timestamp - points[i - 1]!.timestamp) / 1000)
@@ -45,7 +61,7 @@ function cellSpeeds(segments: readonly TrackPoint[][]): number[] {
     }
   }
   const total = times[times.length - 1]!
-  if (total < MIN_SHAPE_S) return []
+  if (total < MIN_SHAPE_S) return null
 
   /** Distance at `time`, on the line between the fixes around it; asked in rising order per `from` */
   const distanceAt = (time: number, from: { i: number }) => {
@@ -54,25 +70,43 @@ function cellSpeeds(segments: readonly TrackPoint[][]): number[] {
     const [d0, d1] = [metres[from.i]!, metres[from.i + 1]!]
     return d0 + ((d1 - d0) * (time - t0)) / (t1 - t0)
   }
-  const speeds: number[] = []
+  const cells: { speed: number; seconds: number; metres: number }[] = []
   const start = { i: 0 }
   const end = { i: 0 }
+  const edge = { i: 0 }
+  let metresBefore = 0
   for (let middle = CELL_S / 2; middle < total; middle += CELL_S) {
     const a = Math.max(0, middle - WINDOW_S / 2)
     const b = Math.min(total, middle + WINDOW_S / 2)
-    speeds.push((distanceAt(b, end) - distanceAt(a, start)) / (b - a))
+    const cellEnd = Math.min(total, middle + CELL_S / 2)
+    const metresAfter = distanceAt(cellEnd, edge)
+    cells.push({
+      speed: (distanceAt(b, end) - distanceAt(a, start)) / (b - a),
+      seconds: cellEnd - (middle - CELL_S / 2),
+      metres: metresAfter - metresBefore,
+    })
+    metresBefore = metresAfter
   }
-  return speeds
+  return { cells, pausesAt }
 }
 
 /**
- * When a run ran and walked. The border between the two comes from the run's own speeds (two
+ * The run in cells, each running or walking. The border between the two comes from the run's own speeds (two
  * groups, each around its average), since a slow runner's jog can be near another's walk. Null when
  * the recording is too short to tell.
  */
-export function runShape(segments: readonly TrackPoint[][]): Shape | null {
-  const speeds = cellSpeeds(segments)
-  if (speeds.length === 0) return null
+export function runCells(segments: readonly TrackPoint[][]): RunCells | null {
+  const measured = measureCells(segments)
+  if (measured === null) return null
+  const speeds = measured.cells.map((c) => c.speed)
+  const withRunning = (isRunning: (speed: number) => boolean): RunCells => ({
+    cells: measured.cells.map(({ speed, seconds, metres }) => ({
+      run: isRunning(speed),
+      seconds,
+      metres,
+    })),
+    pausesAt: measured.pausesAt,
+  })
   const moving = speeds.filter((v) => v > STANDING_MPS && v < JUMP_MPS)
   let walk = WALK_START_MPS
   let run = RUN_START_MPS
@@ -90,10 +124,15 @@ export function runShape(segments: readonly TrackPoint[][]): Shape | null {
   // One pace all the way, or a "running" group that is only brisk walking
   if (run - walk < MIN_SPLIT_MPS || run < EVEN_RUN_MPS) {
     const running = mean(moving, 0) >= EVEN_RUN_MPS
-    return speeds.map(() => running)
+    return withRunning(() => running)
   }
   const border = (walk + run) / 2
-  return speeds.map((v) => v >= border)
+  return withRunning((v) => v >= border)
+}
+
+/** When a run ran and walked; null when the recording is too short to tell */
+export function runShape(segments: readonly TrackPoint[][]): Shape | null {
+  return runCells(segments)?.cells.map((c) => c.run) ?? null
 }
 
 /**

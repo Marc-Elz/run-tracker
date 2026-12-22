@@ -6,7 +6,8 @@ import {
   dayTotals,
   distanceBuckets,
   longestDay,
-  newestWithRuns,
+  effortBuckets,
+  newestWith,
   trendRuns,
   trendSpan,
   weekStreak,
@@ -152,7 +153,66 @@ describe('colours and the first pick', () => {
 
   it('picks the newest with a run, or else the last', () => {
     const bucket = (count: number) => ({ start: 0, distanceM: count, count })
-    expect(newestWithRuns([bucket(1), bucket(2), bucket(0)])).toBe(1)
-    expect(newestWithRuns([bucket(0), bucket(0)])).toBe(1)
+    expect(newestWith([bucket(1), bucket(2), bucket(0)], (b) => b.count > 0)).toBe(1)
+    expect(newestWith([bucket(0), bucket(0)], (b) => b.count > 0)).toBe(1)
+  })
+})
+
+describe('effortBuckets (#266)', () => {
+  const effort = (r: RunRecord, runningMin: number, runningM: number, longestMin: number) =>
+    [
+      r.id,
+      {
+        runId: r.id,
+        algo: 1,
+        runningMs: runningMin * 60_000,
+        runningM,
+        longestMs: longestMin * 60_000,
+      },
+    ] as const
+  const period = { from: month(2026, 12), to: month(2026, 12) }
+  const span = trendSpan(period, now)
+
+  it('adds up the running of a week, next to the whole runs, and takes the longest stretch', () => {
+    const a = run(at(2026, 12, 8), 2000, { elapsedMs: 16 * 60_000 })
+    const b = run(at(2026, 12, 10), 3000, { elapsedMs: 24 * 60_000 })
+    const efforts = new Map([effort(a, 6, 1000, 3), effort(b, 12, 2000, 5)])
+    const weeks = effortBuckets([a, b], efforts, period, span)
+    expect(weeks.map((w) => w.start)).toEqual(
+      distanceBuckets([a, b], period, span).map((w) => w.start),
+    )
+    expect(weeks[1]).toEqual({
+      start: midnight(2026, 12, 7),
+      count: 2,
+      runningPace: 360,
+      wholePace: 480,
+      longestMs: 300_000,
+    })
+    // A week without runs has no pace, which breaks the line, and an empty bar
+    expect(weeks[2]).toMatchObject({ count: 0, runningPace: null, wholePace: null, longestMs: 0 })
+  })
+
+  it('leaves a walk out of both paces, but counts it as a run', () => {
+    const jog = run(at(2026, 12, 8), 2000, { elapsedMs: 16 * 60_000 })
+    const walk = run(at(2026, 12, 10), 3000, { elapsedMs: 45 * 60_000 })
+    const efforts = new Map([effort(jog, 6, 1000, 3), effort(walk, 0.5, 80, 0.5)])
+    expect(effortBuckets([jog, walk], efforts, period, span)[1]).toMatchObject({
+      count: 2,
+      runningPace: 360,
+      wholePace: 480,
+    })
+    expect(effortBuckets([walk], efforts, period, span)[1]).toMatchObject({
+      count: 1,
+      runningPace: null,
+      wholePace: null,
+    })
+  })
+
+  it('goes by month for a long period, and skips a run without a result', () => {
+    const r = run(at(2026, 12, 8))
+    const long = { from: month(2025, 1), to: month(2026, 12) }
+    const months = effortBuckets([r], new Map(), long, trendSpan(long, now))
+    expect(months).toHaveLength(24)
+    expect(months[23]).toMatchObject({ count: 1, runningPace: null, longestMs: 0 })
   })
 })

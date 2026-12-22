@@ -1,4 +1,5 @@
 import type { RouteOverview } from '@/lib/routeOverview'
+import type { RunEffort } from '@/lib/runEffort'
 import type { RunStep } from '@/lib/stepProgress'
 import type { RunPause } from '@/lib/runPauses'
 import type { RunRecord, RunRepository, StoredPoint } from './runRepository'
@@ -11,6 +12,7 @@ export function createMemoryRunRepository(): RunRepository {
   const runs = new Map<string, RunRecord>()
   const points = new Map<string, StoredPoint[]>()
   const overviews = new Map<string, RouteOverview>()
+  const efforts = new Map<string, RunEffort>()
   const steps = new Map<string, RunStep[]>()
   const pauses = new Map<string, RunPause[]>()
 
@@ -59,6 +61,7 @@ export function createMemoryRunRepository(): RunRepository {
       steps.delete(id)
       pauses.delete(id)
       overviews.delete(id)
+      efforts.delete(id)
     },
     async findUnfinished() {
       return [...runs.values()]
@@ -152,6 +155,13 @@ export function createMemoryRunRepository(): RunRepository {
     async saveOverview(overview) {
       if (!runs.has(overview.runId)) throw new Error(`Run ${overview.runId} not found`)
       overviews.set(overview.runId, overview)
+    },
+    async readEfforts() {
+      return [...efforts.values()].filter((e) => runs.get(e.runId)?.status === 'finished')
+    },
+    async saveEffort(effort) {
+      if (!runs.has(effort.runId)) throw new Error(`Run ${effort.runId} not found`)
+      efforts.set(effort.runId, effort)
     },
   }
 }

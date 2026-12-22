@@ -210,6 +210,16 @@ UPDATE training_programs SET color_family = (SELECT COUNT(*) FROM training_progr
   // (#111) needs no new column. A plain added column: existing runs stay NULL, so they stay runs.
   `ALTER TABLE runs ADD COLUMN activity TEXT;
 `,
+  // The running of each run for Trends (#266): a cache made from the GPS points, like
+  // route_overview. `algo` is the version of the rules; a row with another one is made again.
+  `CREATE TABLE run_effort (
+  run_id TEXT PRIMARY KEY NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+  algo INTEGER NOT NULL,
+  running_ms INTEGER NOT NULL,
+  running_m REAL NOT NULL,
+  longest_ms INTEGER NOT NULL
+);
+`,
 ]
 
 export async function schemaVersion(db: SqlDb): Promise<number> {

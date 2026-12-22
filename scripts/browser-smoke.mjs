@@ -409,18 +409,24 @@ try {
   await page.waitForSelector('.history .row')
   check('History lists the restored run', (await page.locator('.history .row').count()) === 1)
 
-  // Trends (#239): the run shows in both graphs, a card can be turned off and on
+  // Trends (#239, #266): the cards of a run, and one that is off by default turned on and off
   await page.locator('nav a', { hasText: 'Trends' }).click()
-  await page.waitForSelector('.trends .bar--picked')
+  await page.waitForSelector('.trends .calendar')
+  await page.waitForFunction(() => !/Loading|Working out/.test(document.querySelector('.trends').innerText))
   const trends = await page.locator('.trends').innerText()
   check('Trends counts the week of the run', trends.includes('1-week streak') && trends.includes('1 run'))
-  check('no horizontal scroll on Trends', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
-  if (shots) await page.screenshot({ path: join(shots, 'trends.png') })
+  check(
+    'Trends shows running pace and longest run by default, not distance',
+    trends.includes('Pace while running') && trends.includes('Longest unbroken run') && !trends.includes('Distance per'),
+  )
   await page.getByRole('button', { name: 'Choose graphs' }).click()
   await page.getByRole('button', { name: 'Distance per week or month' }).click()
-  check('a graph can be turned off', (await page.locator('.trends .bar').count()) === 0)
+  const distance = page.locator('.trends .card', { hasText: 'Distance per week' })
+  check('a graph can be turned on', (await distance.locator('.bar--picked').count()) === 1)
+  check('no horizontal scroll on Trends', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
+  if (shots) await page.screenshot({ path: join(shots, 'trends.png') })
   await page.getByRole('button', { name: 'Distance per week or month' }).click()
-  check('and on again', (await page.locator('.trends .bar').count()) > 0)
+  check('and off again', (await distance.count()) === 0)
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await page.locator('nav a', { hasText: 'History' }).click()
   await page.waitForSelector('.history .row')

@@ -9,6 +9,31 @@ export function ticksFromZero(max: number, count = 4): number[] {
   return Array.from({ length: steps + 1 }, (_, i) => i * step)
 }
 
+/** Seconds per km between the grid lines of a pace axis, and the most steps that stay readable */
+const PACE_STEPS = [30, 60, 120, 300]
+const MAX_PACE_STEPS = 6
+
+/** Axis values around paces from `fastest` to `slowest`, slowest first: faster is drawn higher */
+export function paceTicks(fastest: number, slowest: number): number[] {
+  const step =
+    PACE_STEPS.find((s) => Math.ceil(slowest / s) - Math.floor(fastest / s) <= MAX_PACE_STEPS) ??
+    Math.ceil(slowest / MAX_PACE_STEPS / 60) * 60
+  const top = Math.floor(fastest / step)
+  const steps = Math.max(1, Math.ceil(slowest / step) - top)
+  return Array.from({ length: steps + 1 }, (_, i) => (top + steps - i) * step)
+}
+
+/** The places of a line in unbroken pieces: a missing value (null) breaks the line */
+export function linePieces(values: readonly (number | null)[]): number[][] {
+  const pieces: number[][] = []
+  values.forEach((value, i) => {
+    if (value === null) return
+    if (i > 0 && values[i - 1] !== null) pieces[pieces.length - 1]!.push(i)
+    else pieces.push([i])
+  })
+  return pieces
+}
+
 /** Maps a value from one range to another, such as km to pixels; `to` may run backwards */
 export function scale(from: readonly [number, number], to: readonly [number, number]) {
   const factor = (to[1] - to[0]) / (from[1] - from[0])
