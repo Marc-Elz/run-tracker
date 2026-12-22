@@ -9,8 +9,11 @@ import { openRepositories, type Repositories } from './lib/db/repositories'
 import { unavailableRunRepository } from './lib/db/runRepository'
 import { unavailableTrainingRepository } from './lib/db/trainingRepository'
 import { clearSharedFiles } from './lib/shareRun'
+import { startDemoScale } from './lib/demoScale'
 
 async function boot() {
+  // Web demo only (#200): scale the phone column to the window before the first paint
+  if (import.meta.env.VITE_DEMO === 'true') startDemoScale()
   const app = createApp(App)
   const pinia = createPinia()
 
