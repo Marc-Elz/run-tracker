@@ -103,6 +103,21 @@ describe('RunSummaryView', () => {
     expect(rows[0]!.text()).toContain('0.03 km')
   })
 
+  it('charts the pace per km of a run without steps, and none under two full km (#67)', async () => {
+    expect((await open()).wrapper.find('.pace').exists()).toBe(false)
+    const repo = createMemoryRunRepository()
+    await repo.createRun(record)
+    // 11 m every 3 s, 2.2 km in all
+    for (let i = 0; i < 200; i++) {
+      const lat = 52 + i * 0.0001
+      await repo.addPoint('r1', 0, { lat, lon: 4, timestamp: i * 3000, accuracy: 5 })
+    }
+    useRunStore().useRepository(repo)
+    const wrapper = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
+    await flushPromises()
+    expect(wrapper.findAll('[aria-label="Pace per km"] .chart .mark')).toHaveLength(2)
+  })
+
   describe('activity (#258)', () => {
     const pressed = (wrapper: ReturnType<typeof mount>) =>
       wrapper
@@ -434,6 +449,14 @@ describe('RunSummaryView', () => {
       expect(fileName).toMatch(/-session\.gpx$/)
       expect(xml).toContain('(Session)</name>')
       expect(xml.match(/<trkpt /g)).toHaveLength(51)
+    })
+
+    it('charts the pace per step of the whole run, whatever part is picked (#67)', async () => {
+      const wrapper = await openSession()
+      const chart = wrapper.find('[aria-label="Pace per step"]')
+      expect(chart.findAll('.chart .mark')).toHaveLength(3)
+      await pick(wrapper, 'Main work')
+      expect(chart.findAll('.chart .mark')).toHaveLength(3)
     })
 
     it('shows no picker or legend for a run without steps', async () => {

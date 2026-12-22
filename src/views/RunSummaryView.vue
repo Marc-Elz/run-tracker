@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ActivityIcon from '@/components/ActivityIcon.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import PaceChart from '@/components/PaceChart.vue'
 import RouteMap from '@/components/RouteMap.vue'
 import RunPartPicker from '@/components/RunPartPicker.vue'
 import TestRunTag from '@/components/TestRunTag.vue'
@@ -37,6 +38,7 @@ import {
 import type { Activity, RunRecord, StoredPoint } from '@/lib/db/runRepository'
 import { pauseList, type PauseRow } from '@/lib/runPauses'
 import { recordingGap } from '@/lib/lostRecording'
+import { paceChart, type PaceChartData } from '@/lib/stepPace'
 
 const run = useRunStore()
 const route = useRoute()
@@ -63,6 +65,8 @@ const canExport = computed(
 )
 // The legend lists only the colours on the map
 const legend = computed(() => [...new Set(runParts.value.stretches.map((s) => s.kind))])
+// Pace per step or per km (#67), always of the whole run; null when there is too little to draw
+const pace = ref<PaceChartData | null>(null)
 // Auto-pauses (#154): the list, their total, and the one shown on the map
 const pauses = ref<{ rows: PauseRow[]; totalMs: number }>({ rows: [], totalMs: 0 })
 const selectedPause = ref<number | null>(null)
@@ -124,7 +128,9 @@ async function loadRun() {
     record.value = found
     points.value = stored
     summary.value = buildRunSummary(found, stored)
-    runParts.value = buildRunParts(found, toSegments(stored, found.segment), steps)
+    const segments = toSegments(stored, found.segment)
+    runParts.value = buildRunParts(found, segments, steps)
+    pace.value = paceChart(steps, summary.value, buildSplits(segments))
     picked.value = 'full'
     load.value = { state: 'ready' }
   } catch (err) {
@@ -414,6 +420,8 @@ onMounted(loadRun)
         :distance-m="summary.distanceM"
         @linked="record.sessionId = $event"
       />
+
+      <PaceChart v-if="pace" :chart="pace" />
 
       <section v-if="splits.length > 0" class="splits" aria-label="Splits">
         <h2 class="splits__heading">Splits</h2>

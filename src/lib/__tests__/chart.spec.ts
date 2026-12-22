@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitLabels, scale, ticksFromZero } from '../chart'
+import { fitLabels, paceTicks, scale, ticksFromZero } from '../chart'
 
 describe('ticksFromZero', () => {
   it.each([
@@ -17,6 +17,18 @@ describe('ticksFromZero', () => {
     const ticks = ticksFromZero(9001)
     expect(ticks).toHaveLength(5)
     expect(ticks[4]).toBeGreaterThanOrEqual(9001)
+  })
+})
+
+describe('paceTicks', () => {
+  it.each([
+    [380, 440, [450, 420, 390, 360]],
+    [375, 492, [540, 480, 420, 360]],
+    [390, 720, [720, 600, 480, 360]],
+    [120, 1200, [1200, 900, 600, 300, 0]],
+    [390, 390, [420, 390]],
+  ])('covers %s to %s in round steps, slowest first', (fastest, slowest, ticks) => {
+    expect(paceTicks(fastest, slowest)).toEqual(ticks)
   })
 })
 

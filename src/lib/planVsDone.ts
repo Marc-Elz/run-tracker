@@ -84,6 +84,11 @@ function plannedSeconds(step: TimelineStep, recorded: RunStep | null): number {
   return (step.targetValue / 1000) * (step.paceMax ?? WALKING_PACE_S_PER_KM)
 }
 
+/** Whether a pace is more than {@link OFF_PLAN_TOLERANCE} slower than the slow end of its target */
+export function slowerThanTarget(paceSecPerKm: number, paceMax: number | null): boolean {
+  return paceMax !== null && paceSecPerKm > paceMax * (1 + OFF_PLAN_TOLERANCE)
+}
+
 /** Whether a recorded run step went wrong: cut short, or slower than allowed */
 function stepIsOff(step: RunStep): boolean {
   if (step.endedElapsedMs === null || step.endedDistanceM === null) return true
@@ -96,9 +101,7 @@ function stepIsOff(step: RunStep): boolean {
   }
   if (metres <= 0) return seconds > 0
   const pace = seconds / (metres / 1000)
-  const limit =
-    step.paceMax !== null ? step.paceMax * (1 + OFF_PLAN_TOLERANCE) : WALKING_PACE_S_PER_KM
-  return pace > limit
+  return step.paceMax === null ? pace > WALKING_PACE_S_PER_KM : slowerThanTarget(pace, step.paceMax)
 }
 
 /**

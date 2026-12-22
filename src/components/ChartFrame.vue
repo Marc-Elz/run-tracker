@@ -7,25 +7,32 @@ import { fitLabels, scale } from '@/lib/chart'
  * places along the bottom by tap, sideways drag or arrow keys. The marks go in the slot, which
  * gets the scales. Drawn at its real width, so text keeps its size when the phone is turned.
  */
-const props = defineProps<{
-  /** How many bars or points there are */
-  count: number
-  /** Values of the grid lines, low to high */
-  ticks: number[]
-  /** One per place, '' for none; those that don't fit are left out */
-  labels: string[]
-  /** What the graph shows, for a screen reader */
-  label: string
-  /** The picked place in words, for a screen reader */
-  pickedText: string
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** How many bars or points there are */
+    count: number
+    /** Values of the grid lines, from the bottom up */
+    ticks: number[]
+    /** One per place, '' for none; those that don't fit are left out */
+    labels: string[]
+    /** What the graph shows, for a screen reader */
+    label: string
+    /** The picked place in words, for a screen reader */
+    pickedText: string
+    /** How a grid line's value is written */
+    formatTick?: (value: number) => string
+    /** Room for those values, in px */
+    left?: number
+    /** Least distance between two labels, in px */
+    labelGap?: number
+  }>(),
+  { formatTick: String, left: 30, labelGap: 38 },
+)
 const picked = defineModel<number>({ required: true })
 
 const HEIGHT = 176
-const LEFT = 30
 const TOP = 8
 const BOTTOM = 150
-const LABEL_GAP = 38
 
 const svg = ref<SVGSVGElement | null>(null)
 /** Until it is measured: a 360 px phone without the screen's margins */
@@ -41,12 +48,12 @@ onMounted(() => {
 })
 onBeforeUnmount(() => observer?.disconnect())
 
-const step = computed(() => (width.value - LEFT) / props.count)
-const x = (index: number) => LEFT + step.value * (index + 0.5)
+const step = computed(() => (width.value - props.left) / props.count)
+const x = (index: number) => props.left + step.value * (index + 0.5)
 const y = computed(() =>
   scale([props.ticks[0]!, props.ticks[props.ticks.length - 1]!], [BOTTOM, TOP]),
 )
-const shownLabels = computed(() => fitLabels(props.labels, step.value, LABEL_GAP))
+const shownLabels = computed(() => fitLabels(props.labels, step.value, props.labelGap))
 
 function pick(index: number) {
   picked.value = Math.min(Math.max(index, 0), props.count - 1)
@@ -54,7 +61,7 @@ function pick(index: number) {
 
 function pickAt(event: MouseEvent) {
   const { left } = svg.value!.getBoundingClientRect()
-  pick(Math.floor((event.clientX - left - LEFT) / step.value))
+  pick(Math.floor((event.clientX - left - props.left) / step.value))
 }
 
 /** Where a press began; picking waits until it moves clearly sideways, so scrolling the page
@@ -97,8 +104,8 @@ function move(event: PointerEvent) {
     @keydown.right.prevent="pick(picked + 1)"
   >
     <g v-for="tick in ticks" :key="tick">
-      <line class="chart__grid" :x1="LEFT" :x2="width" :y1="y(tick)" :y2="y(tick)" />
-      <text :x="LEFT - 6" :y="y(tick) + 4" text-anchor="end">{{ tick }}</text>
+      <line class="chart__grid" :x1="left" :x2="width" :y1="y(tick)" :y2="y(tick)" />
+      <text :x="left - 6" :y="y(tick) + 4" text-anchor="end">{{ formatTick(tick) }}</text>
     </g>
     <line class="chart__cursor" :x1="x(picked)" :x2="x(picked)" :y1="TOP" :y2="BOTTOM" />
     <slot :x="x" :y="y" :step="step" :bottom="BOTTOM" />
