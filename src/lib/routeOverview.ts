@@ -1,4 +1,5 @@
 import type { RunRecord, RunRepository, StoredPoint } from '@/lib/db/runRepository'
+import { fillRunCache } from '@/lib/runCache'
 import { acceptedPoints } from '@/lib/runStats'
 import { toSegments, type LngLat } from '@/lib/runSummary'
 import { simplifyLine } from '@/lib/simplifyTrack'
@@ -7,8 +8,6 @@ import { simplifyLine } from '@/lib/simplifyTrack'
 export const OVERVIEW_ALGO = 1
 /** Simplification tolerance for the all-routes map, in metres */
 export const OVERVIEW_TOLERANCE_M = 5
-/** Runs built per step; progress is reported between steps so the screen can update */
-const BATCH = 10
 
 /** A run's route reduced for the all-routes map; lines are empty when the run has no drawable route */
 export interface RouteOverview {
@@ -61,24 +60,15 @@ export async function loadRouteOverviews(
   onProgress?: (done: number, total: number) => void,
 ): Promise<LoadedOverviews> {
   const [runs, stored] = await Promise.all([repo.listFinished(), repo.readOverviews()])
-  const byRun = new Map(stored.filter((o) => o.algo === OVERVIEW_ALGO).map((o) => [o.runId, o]))
-  const todo = runs.filter((r) => !byRun.has(r.id))
-  let failed = 0
-  for (let i = 0; i < todo.length; i++) {
-    const run = todo[i]!
-    try {
-      const overview = buildOverview(run, await repo.loadPoints(run.id))
-      await repo.saveOverview(overview)
-      byRun.set(run.id, overview)
-    } catch (err) {
-      console.warn('[db] could not build route overview', run.id, err)
-      failed++
-    }
-    if ((i + 1) % BATCH === 0 || i + 1 === todo.length) {
-      onProgress?.(i + 1, todo.length)
-      // Let the screen paint between batches
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    }
-  }
+  const { byRun, failed } = await fillRunCache(
+    {
+      runs,
+      stored,
+      algo: OVERVIEW_ALGO,
+      build: async (run) => buildOverview(run, await repo.loadPoints(run.id)),
+      save: (overview) => repo.saveOverview(overview),
+    },
+    { onProgress },
+  )
   return { runs, overviews: runs.flatMap((r) => byRun.get(r.id) ?? []), failed }
 }

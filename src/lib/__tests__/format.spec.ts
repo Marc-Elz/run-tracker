@@ -6,6 +6,7 @@ import {
   formatDuration,
   formatPace,
   formatRunDate,
+  formatSpeed,
   runTitle,
 } from '../format'
 
@@ -24,6 +25,23 @@ describe('formatPace', () => {
     expect(formatPace(0)).toBe('--:--')
   })
   it('hides walking-pace noise', () => expect(formatPace(4000)).toBe('--:--'))
+})
+
+describe('formatSpeed (#218)', () => {
+  it('turns sec/km into km/h with one decimal', () => {
+    expect(formatSpeed(360)).toBe('10.0')
+    expect(formatSpeed(330)).toBe('10.9')
+    expect(formatSpeed(300)).toBe('12.0')
+  })
+  it('shows a placeholder when there is no distance or no time', () => {
+    expect(formatSpeed(null)).toBe('--.-')
+    expect(formatSpeed(Infinity)).toBe('--.-')
+    expect(formatSpeed(0)).toBe('--.-')
+  })
+  it('is unknown from the same pace as formatPace', () => {
+    expect([formatPace(3599), formatSpeed(3599)]).toEqual(['59:59', '1.0'])
+    expect([formatPace(3600), formatSpeed(3600)]).toEqual(['--:--', '--.-'])
+  })
 })
 
 describe('runTitle', () => {

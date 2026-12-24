@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitLabels, scale, ticksFromZero } from '../chart'
+import { fitLabels, linePieces, paceTicks, scale, speedTicks, ticksFromZero } from '../chart'
 
 describe('ticksFromZero', () => {
   it.each([
@@ -30,5 +30,40 @@ describe('scale', () => {
 describe('fitLabels', () => {
   it('leaves out labels too close to the last one kept', () => {
     expect(fitLabels(['Jan', '', 'Feb', '', 'Mar'], 10, 30)).toEqual(['Jan', '', '', '', 'Mar'])
+  })
+})
+
+describe('paceTicks (#266)', () => {
+  it.each([
+    [355, 425, [450, 420, 390, 360, 330]],
+    [350, 640, [660, 600, 540, 480, 420, 360, 300]],
+    [360, 360, [390, 360]],
+  ])('covers %s to %s s/km, slowest first', (fastest, slowest, ticks) => {
+    expect(paceTicks(fastest, slowest)).toEqual(ticks)
+  })
+
+  it('stays readable with a very slow outlier', () => {
+    const ticks = paceTicks(350, 3000)
+    expect(ticks.length).toBeLessThanOrEqual(8)
+    expect(ticks[0]).toBeGreaterThanOrEqual(3000)
+    expect(ticks[ticks.length - 1]).toBeLessThanOrEqual(350)
+  })
+})
+
+describe('speedTicks (#67)', () => {
+  it.each([
+    [8.8, 9.6, [8.5, 9, 9.5, 10]],
+    [5.1, 9.5, [5, 6, 7, 8, 9, 10]],
+    [3, 14, [2, 4, 6, 8, 10, 12, 14]],
+    [9, 9, [9, 9.5]],
+  ])('covers %s to %s km/h, slowest first', (slowest, fastest, ticks) => {
+    expect(speedTicks(slowest, fastest)).toEqual(ticks)
+  })
+})
+
+describe('linePieces (#266)', () => {
+  it('breaks the line at missing values and keeps a lone point', () => {
+    expect(linePieces([null, 5, 6, null, null, 7, null, 0, 1])).toEqual([[1, 2], [5], [7, 8]])
+    expect(linePieces([null])).toEqual([])
   })
 })

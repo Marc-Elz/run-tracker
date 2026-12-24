@@ -179,6 +179,19 @@ try {
   })
   check('an hour-long time still fits its column at 360 px', hourSlack >= 0, `${hourSlack}px to spare`)
   if (shots) await page.screenshot({ path: join(shots, 'summary.png') })
+  // Tapping a pace stat switches both and the splits to km/h, and back (#218)
+  const paceStats = page.locator('.summary .stat--button')
+  const splitPace = page.locator('.summary .split__pace').first()
+  await paceStats.first().click()
+  const speedTiles = await paceStats.evaluateAll((tiles) =>
+    tiles.map((tile) => ({ text: tile.innerText.replace(/\n+/g, ' '), over: tile.scrollWidth - tile.clientWidth })),
+  )
+  check('tapping the pace shows speed in both stats', speedTiles.length === 2 && speedTiles.every((t) => /^\d+\.\d .*speed \(km\/h\)$/i.test(t.text)), speedTiles.map((t) => t.text).join(' | '))
+  check('the speed stats fit their columns at 360 px', speedTiles.every((t) => t.over <= 0))
+  check('the splits show km/h too', (await splitPace.innerText()).endsWith(' km/h'), await splitPace.innerText())
+  if (shots) await page.screenshot({ path: join(shots, 'summary-speed.png') })
+  await paceStats.last().click()
+  check('tapping again shows pace', (await splitPace.innerText()).endsWith(' /km') && (await paceStats.first().innerText()).toLowerCase().includes('pace'))
 
   // GPX download
   const [download] = await Promise.all([
@@ -396,18 +409,24 @@ try {
   await page.waitForSelector('.history .row')
   check('History lists the restored run', (await page.locator('.history .row').count()) === 1)
 
-  // Trends (#239): the run shows in both graphs, a card can be turned off and on
+  // Trends (#239, #266): the cards of a run, and one that is off by default turned on and off
   await page.locator('nav a', { hasText: 'Trends' }).click()
-  await page.waitForSelector('.trends .bar--picked')
+  await page.waitForSelector('.trends .calendar')
+  await page.waitForFunction(() => !/Loading|Working out/.test(document.querySelector('.trends').innerText))
   const trends = await page.locator('.trends').innerText()
   check('Trends counts the week of the run', trends.includes('1-week streak') && trends.includes('1 run'))
-  check('no horizontal scroll on Trends', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
-  if (shots) await page.screenshot({ path: join(shots, 'trends.png') })
+  check(
+    'Trends shows running pace and longest run by default, not distance',
+    trends.includes('Pace while running') && trends.includes('Longest unbroken run') && !trends.includes('Distance per'),
+  )
   await page.getByRole('button', { name: 'Choose graphs' }).click()
   await page.getByRole('button', { name: 'Distance per week or month' }).click()
-  check('a graph can be turned off', (await page.locator('.trends .bar').count()) === 0)
+  const distance = page.locator('.trends .card', { hasText: 'Distance per week' })
+  check('a graph can be turned on', (await distance.locator('.bar--picked').count()) === 1)
+  check('no horizontal scroll on Trends', !(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)))
+  if (shots) await page.screenshot({ path: join(shots, 'trends.png') })
   await page.getByRole('button', { name: 'Distance per week or month' }).click()
-  check('and on again', (await page.locator('.trends .bar').count()) > 0)
+  check('and off again', (await distance.count()) === 0)
   await page.getByRole('button', { name: 'Done', exact: true }).click()
   await page.locator('nav a', { hasText: 'History' }).click()
   await page.waitForSelector('.history .row')
