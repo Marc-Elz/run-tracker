@@ -55,31 +55,41 @@ questions. Don't show this checklist to the user.
 
 ## 5. Write the plan
 
-Use the template below. Store it where Skill settings says (e.g. a comment on the issue). Then
-show the user the link and a summary of at most 5 lines, not the whole plan again.
+First put the agreed acceptance criteria in the issue text, replacing its draft list, each as
+`- [ ] <observable behaviour> (verify: unit test / browser / on device)`. They live only there.
+
+Then write the plan with the template below and store it where Skill settings says (e.g. a comment
+on the issue). The part above the fold is what the user reviews: about 150 words, no file names
+unless the choice is about one. Say each thing once; don't repeat a criterion or a decision in
+another section. Leave out a details line that has nothing to say. Then show the user the link and
+a summary of at most 5 lines, not the whole plan again.
 
 ```markdown
 ## Plan: <title>
 
 **Goal:** <one sentence, user-visible outcome>
 
+**Check these:** <decisions the user should confirm or know: chose X over Y because Z>
+
+**Risks:** <specific, what to check first, and what only a device or manual check can show>
+
+**Out of scope:** <at least one non-goal>
+
+Acceptance criteria: in the issue.
+
+<details>
+<summary>Implementation details</summary>
+
 **Approach**
 1. <step, files touched> (in implementation order)
 
 **Reuse / mirror:** <paths and what to take from them>
 
-**Acceptance criteria**
-- [ ] <observable behaviour> (verify: unit test / browser / on device)
+**Edge cases:** <case, then how it is handled; only those the criteria don't cover>
 
-**Out of scope:** <at least one non-goal>
+**Small decisions:** <non-obvious technical choices the user need not check>
 
-**Edge cases:** <case, then how it is handled>
-
-**Risks and unknowns:** <specific, plus what to check first>
-
-**Can't verify here:** <what needs a device or manual check> (or "none")
-
-**Decisions:** <chose X over Y because Z> (only non-obvious ones)
+</details>
 ```
 
 No hedges like "(or X)" or "TBD" on load-bearing lines: decide, or ask.

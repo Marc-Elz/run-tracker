@@ -18,8 +18,8 @@ its **Skill settings** (`.claude/skill-settings.md`) and the issue before the pl
 
 1. **Citations** — every file, function, script or package the plan names exists. Grep for it.
    A missing one is a blocker.
-2. **Acceptance criteria** — at least 3, each observable and with a way to verify it. "Works
-   well" is not a criterion.
+2. **Acceptance criteria** (in the issue, not the plan) — at least 3, each observable and with
+   a way to verify it. "Works well" is not a criterion.
 3. **Scope** — matches the issue; flags anything that belongs in another issue (scope creep) or
    a part of the issue the plan silently drops.
 4. **Sequencing** — steps are in a buildable order; nothing uses code a later step creates.
