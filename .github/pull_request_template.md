@@ -4,11 +4,11 @@
 -
 
 ## Decisions
-None, or link the decision (issue or plan line) and say why.
+None, or link the decision (issue or plan).
 
 ## Testing
-- [ ] Unit tests added or updated (name them)
-- [ ] Tested on device / emulator
-- [ ] Docs (`context.md`) updated if decisions changed
+Acceptance criteria are ticked in the issue.
+- **Tested:** (unit tests by name, browser, device)
+- **Not tested:**
 
 Closes #
