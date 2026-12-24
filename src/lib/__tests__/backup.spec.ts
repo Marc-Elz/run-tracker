@@ -99,14 +99,21 @@ describe('buildBackup and parseBackup', () => {
       format: 'run-tracker-backup',
       version: 1,
       exportedAt: 0,
-      runs: [
-        { run: old, points: [] },
-        { run: { ...old, id: 'c', sessionId: 7 }, points: [] },
-      ],
+      runs: [{ run: old, points: [] }],
     })
-    const parsed = parseBackup(text)
-    expect(parsed.runs.map((r) => r.run)).toEqual([run('b')])
-    expect(parsed.rejected).toBe(1)
+    expect(parseBackup(text).runs.map((r) => r.run)).toEqual([run('b')])
+  })
+
+  it.each(['', 7, {}])('keeps a run whose session link is %j, without the link (#277)', (bad) => {
+    const entry = { run: run('a'), points: [point()], steps: [runStep(0)], pauses: [runPause(0)] }
+    const text = JSON.stringify({
+      format: 'run-tracker-backup',
+      version: 2,
+      exportedAt: 0,
+      runs: [{ ...entry, run: { ...entry.run, sessionId: bad } }],
+      programs: [],
+    })
+    expect(parseBackup(text)).toEqual({ runs: [entry], programs: [], rejected: 0 })
   })
 
   it('keeps where recording stopped early, and reads a run without it as unmarked (#81)', () => {

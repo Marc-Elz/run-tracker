@@ -26,9 +26,10 @@ import { isColorFamily } from '@/lib/trainingColors'
  *                  skipped?: string[] }] }
  * Only finished runs are in it. Field names are the ones of those types; times are UTC epoch
  * milliseconds. A run's `sessionId` (#40) links it to a session in `programs`; files made before
- * it have no `sessionId`, which reads as null. A run's `steps` (#101) are the session steps as
- * run; files made before them have none, which reads as an empty list. A run's `pauses` (#154)
- * are its auto-pauses, written only when it has some; missing reads as none. A program's `skipped`
+ * it have no `sessionId`, which reads as null, as does an unusable one (#277).
+ * A run's `steps` (#101) are the session steps as run; files made before them have none, which
+ * reads as an empty list. A run's `pauses` (#154) are its auto-pauses, written only when it has
+ * some; missing reads as none. A program's `skipped`
  * (#102) lists its skipped session ids; files made before it have none, which reads as no skips.
  * A run's `recordingLostAt` (#81) marks where recording stopped early; files made before it have
  * none, which reads as null, and older apps ignore it. A program's `colorFamily` (#209, 0..3) is
@@ -184,7 +185,6 @@ function toRun(raw: unknown): RunRecord | null {
   const { id, name, startedAt, finishedAt, elapsedMs, segment, movingMs, distanceM } = raw
   const { sessionId, recordingLostAt, source, test, activity } = raw
   if (typeof id !== 'string' || id === '') return null
-  if (sessionId !== undefined && sessionId !== null && !isId(sessionId)) return null
   if (recordingLostAt !== undefined && recordingLostAt !== null && !isNumber(recordingLostAt))
     return null
   if (name !== null && typeof name !== 'string') return null
@@ -203,6 +203,7 @@ function toRun(raw: unknown): RunRecord | null {
     segmentStartedAt: null,
     movingMs,
     distanceM,
+    // An unusable link is dropped: it never costs the run (#277)
     sessionId: isId(sessionId) ? sessionId : null,
     recordingLostAt: isNumber(recordingLostAt) ? recordingLostAt : null,
     ...(source === 'gpx' ? { source } : {}),
