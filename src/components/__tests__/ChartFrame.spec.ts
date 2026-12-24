@@ -55,3 +55,24 @@ describe('ChartFrame picking (#239)', () => {
     expect(picked()).toBe(9)
   })
 })
+
+describe('ChartFrame values', () => {
+  it('writes the grid values as asked and makes room for long ones (#266)', () => {
+    const w = mount(ChartFrame, {
+      props: {
+        count: 2,
+        ticks: [600, 360],
+        formatTick: (s: number) => `${s / 60}:00`,
+        labels: ['', ''],
+        label: 'Pace',
+        pickedText: '',
+        modelValue: 0,
+      },
+    })
+    const lines = w.findAll('.chart__grid')
+    expect(w.findAll('text').map((t) => t.text())).toEqual(['10:00', '6:00'])
+    // The first tick is at the bottom, so the faster pace is higher
+    expect(Number(lines[0]!.attributes('y1'))).toBeGreaterThan(Number(lines[1]!.attributes('y1')))
+    expect(Number(lines[0]!.attributes('x1'))).toBeGreaterThan(30)
+  })
+})

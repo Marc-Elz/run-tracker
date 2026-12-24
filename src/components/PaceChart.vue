@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import ChartFrame from '@/components/ChartFrame.vue'
-import { paceTicks } from '@/lib/chart'
-import { formatPace } from '@/lib/format'
+import { linePieces, paceTicks, speedTicks } from '@/lib/chart'
+import { formatPace, formatSpeed } from '@/lib/format'
+import { paceUnit } from '@/lib/settings'
 import type { PaceChartData, PaceMark } from '@/lib/stepPace'
 import { WALK_PACE_MAX } from '@/lib/walkPace'
 
 /**
  * Pace per step of a session run, or per km of any other run (#67): a mark per step or km with its
- * target range behind it, and the picked one in words above. Faster is higher.
+ * target range behind it, and the picked one in words above. Faster is higher, in min/km as well as km/h.
  */
 const props = defineProps<{ chart: PaceChartData }>()
 
@@ -26,42 +27,56 @@ const picked = computed({
 })
 const mark = computed(() => marks.value[picked.value]!)
 
-const paceText = computed(() =>
-  mark.value.paceSecPerKm === null ? 'no pace' : `${formatPace(mark.value.paceSecPerKm)} /km`,
-)
+/** Pace or km/h, as chosen on the numbers above (#218) */
+const showSpeed = computed(() => paceUnit.value === 'speed')
+const title = computed(() => `${showSpeed.value ? 'Speed' : 'Pace'} per ${props.chart.per}`)
+const paceText = computed(() => {
+  const pace = mark.value.paceSecPerKm
+  if (pace === null) return showSpeed.value ? 'no speed' : 'no pace'
+  return showSpeed.value ? `${formatSpeed(pace)} km/h` : `${formatPace(pace)} /km`
+})
 const targetText = computed(() => {
   if (props.chart.per === 'km') return ''
   const { target, tooSlow } = mark.value
   if (!target) return 'No target'
-  const fast = formatPace(target.fast)
-  const slow = formatPace(target.slow)
-  return `Target ${fast === slow ? fast : `${fast}–${slow}`}${tooSlow ? ' · too slow' : ''}`
+  // Low number first in both: the fast end as a pace, the slow end as a speed
+  const [from, to] = showSpeed.value
+    ? [formatSpeed(target.slow), formatSpeed(target.fast)]
+    : [formatPace(target.fast), formatPace(target.slow)]
+  return `Target ${from === to ? from : `${from}–${to}`}${tooSlow ? ' · too slow' : ''}`
 })
 const pickedText = computed(() =>
   [mark.value.name, paceText.value, targetText.value].filter(Boolean).join(', '),
 )
 
-/** Slower than this (mostly standing) sits at the bottom edge, so it doesn't squash the rest */
-const capped = (pace: number) => Math.min(pace, WALK_PACE_MAX)
+/**
+ * A pace on the axis, in the chosen unit. Slower than the slowest walk (mostly standing) is put at
+ * that pace, so it doesn't squash the rest.
+ */
+const axisValue = (pace: number) => {
+  const capped = Math.min(pace, WALK_PACE_MAX)
+  return showSpeed.value ? 3600 / capped : capped
+}
 const ticks = computed(() => {
   const values = marks.value
     .flatMap((m) => [m.paceSecPerKm, m.target?.fast ?? null, m.target?.slow ?? null])
     .filter((v) => v !== null)
-    .map(capped)
-  return paceTicks(Math.min(...values), Math.max(...values))
+    .map(axisValue)
+  const range = [Math.min(...values), Math.max(...values)] as const
+  return showSpeed.value ? speedTicks(...range) : paceTicks(...range)
 })
+const formatTick = (value: number) => {
+  if (showSpeed.value) return value.toFixed(ticks.value.every(Number.isInteger) ? 0 : 1)
+  // A wide axis can start at 0, which is no pace
+  return value === 0 ? '' : formatPace(value)
+}
 
 /** Neighbouring marks to join, so a drift shows; all steps together would only zigzag */
-const joined = computed(() => {
-  if (marks.value.some((m) => m.other)) return []
-  const pairs: { at: number; from: number; to: number }[] = []
-  marks.value.forEach((m, at) => {
-    const next = marks.value[at + 1]
-    if (m.paceSecPerKm === null || next === undefined || next.paceSecPerKm === null) return
-    pairs.push({ at, from: capped(m.paceSecPerKm), to: capped(next.paceSecPerKm) })
-  })
-  return pairs
-})
+const lines = computed(() =>
+  marks.value.some((m) => m.other)
+    ? []
+    : linePieces(marks.value.map((m) => m.paceSecPerKm)).filter((piece) => piece.length > 1),
+)
 
 const shape = (m: PaceMark) => (m.tooSlow ? 'slow' : m.other ? 'other' : 'run')
 const LEGEND = { run: 'Run', slow: 'Over 20% too slow', other: 'Other step' } as const
@@ -79,8 +94,8 @@ const TRIANGLE = 'M-6 -5H6L0 6Z'
 </script>
 
 <template>
-  <section class="pace" :aria-label="`Pace per ${chart.per}`">
-    <h2 class="pace__heading">Pace per {{ chart.per }}</h2>
+  <section class="pace" :aria-label="title">
+    <h2 class="pace__heading">{{ title }}</h2>
     <div v-if="chart.allSteps" class="pace__switch" role="group" aria-label="Steps in the chart">
       <button class="pace__view" :aria-pressed="!showAll" @click="showAll = false">
         Run steps
@@ -96,10 +111,9 @@ const TRIANGLE = 'M-6 -5H6L0 6Z'
       :count="marks.length"
       :ticks="ticks"
       :labels="marks.map((m) => m.label)"
-      :label="`Pace per ${chart.per}`"
+      :label="title"
       :picked-text="pickedText"
-      :format-tick="formatPace"
-      :left="42"
+      :format-tick="formatTick"
       :label-gap="20"
     >
       <template #default="{ x, y, step }">
@@ -108,26 +122,23 @@ const TRIANGLE = 'M-6 -5H6L0 6Z'
             v-if="m.target"
             class="target"
             :x="x(i) - step / 2"
-            :y="y(capped(m.target.fast)) - 1"
+            :y="y(axisValue(m.target.fast)) - 1"
             :width="step"
-            :height="y(capped(m.target.slow)) - y(capped(m.target.fast)) + 2"
+            :height="y(axisValue(m.target.slow)) - y(axisValue(m.target.fast)) + 2"
           />
         </template>
-        <line
-          v-for="pair in joined"
-          :key="pair.at"
+        <polyline
+          v-for="piece in lines"
+          :key="piece[0]"
           class="join"
-          :x1="x(pair.at)"
-          :y1="y(pair.from)"
-          :x2="x(pair.at + 1)"
-          :y2="y(pair.to)"
+          :points="piece.map((i) => `${x(i)},${y(axisValue(marks[i]!.paceSecPerKm!))}`).join(' ')"
         />
         <template v-for="(m, i) in marks" :key="m.id">
           <g
             v-if="m.paceSecPerKm !== null"
             class="mark"
             :class="[`mark--${shape(m)}`, { 'mark--picked': i === picked }]"
-            :transform="`translate(${x(i)} ${y(capped(m.paceSecPerKm))})`"
+            :transform="`translate(${x(i)} ${y(axisValue(m.paceSecPerKm))})`"
           >
             <path v-if="m.tooSlow" :d="TRIANGLE" />
             <circle v-else :r="radius(step)" />
@@ -212,6 +223,7 @@ const TRIANGLE = 'M-6 -5H6L0 6Z'
 }
 
 .join {
+  fill: none;
   stroke: #4c9bff;
   stroke-opacity: 0.6;
   stroke-width: 1.5;

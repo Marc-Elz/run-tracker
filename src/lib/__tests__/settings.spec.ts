@@ -3,6 +3,9 @@ import {
   heatmapMode,
   loadHeatmapMode,
   setHeatmapMode,
+  loadPaceUnit,
+  paceUnit,
+  setPaceUnit,
   autoPause,
   cueConfig,
   followedProgramId,
@@ -220,6 +223,41 @@ describe('heatmap colours (#209)', () => {
     expect(loadHeatmapMode()).toBe('training')
     setHeatmapMode('heat')
     expect(loadHeatmapMode()).toBe('heat')
+  })
+})
+
+describe('pace or speed on run details (#218)', () => {
+  it('starts as pace, also when storage is unreadable or holds something else', () => {
+    expect(loadPaceUnit()).toBe('pace')
+    localStorage.setItem('run-tracker.pace-unit', 'knots')
+    expect(loadPaceUnit()).toBe('pace')
+    vi.stubGlobal('localStorage', {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+    })
+    expect(loadPaceUnit()).toBe('pace')
+  })
+
+  it('remembers speed, and pace again', () => {
+    setPaceUnit('speed')
+    expect(paceUnit.value).toBe('speed')
+    expect(loadPaceUnit()).toBe('speed')
+    setPaceUnit('pace')
+    expect(loadPaceUnit()).toBe('pace')
+  })
+
+  it('still switches when the choice cannot be stored', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.stubGlobal('localStorage', {
+      setItem: () => {
+        throw new Error('blocked')
+      },
+    })
+    setPaceUnit('speed')
+    expect(paceUnit.value).toBe('speed')
+    setPaceUnit('pace')
+    warn.mockRestore()
   })
 })
 

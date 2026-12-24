@@ -1,5 +1,6 @@
 import type { TrackPoint } from '@/lib/geo'
 import type { RouteOverview } from '@/lib/routeOverview'
+import type { RunEffort } from '@/lib/runEffort'
 import type { RunStep } from '@/lib/stepProgress'
 import type { RunPause } from '@/lib/runPauses'
 
@@ -96,6 +97,10 @@ export interface RunRepository {
   readOverviews(): Promise<RouteOverview[]>
   /** Stores or replaces the overview of a run */
   saveOverview(overview: RouteOverview): Promise<void>
+  /** Stored running of finished runs (#266; a cache, see `loadRunEfforts`) */
+  readEfforts(): Promise<RunEffort[]>
+  /** Stores or replaces the running of a run */
+  saveEffort(effort: RunEffort): Promise<void>
   /** Sessions that have a finished run, test runs aside: the done sessions of every program */
   doneSessionIds(): Promise<string[]>
   /**
@@ -145,6 +150,8 @@ export function serialized(repo: RunRepository, enqueue: Queue = createQueue()):
     loadPauses: (runId) => enqueue(() => repo.loadPauses(runId)),
     readOverviews: () => enqueue(() => repo.readOverviews()),
     saveOverview: (overview) => enqueue(() => repo.saveOverview(overview)),
+    readEfforts: () => enqueue(() => repo.readEfforts()),
+    saveEffort: (effort) => enqueue(() => repo.saveEffort(effort)),
     doneSessionIds: () => enqueue(() => repo.doneSessionIds()),
     setRunSession: (runId, sessionId) => enqueue(() => repo.setRunSession(runId, sessionId)),
   }
@@ -175,6 +182,8 @@ export function unavailableRunRepository(cause: unknown): RunRepository {
     loadPauses: fail,
     readOverviews: fail,
     saveOverview: fail,
+    readEfforts: fail,
+    saveEffort: fail,
     doneSessionIds: fail,
     setRunSession: fail,
   }

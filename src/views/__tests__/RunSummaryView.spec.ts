@@ -10,6 +10,7 @@ import { formatClock, formatClockSpan } from '@/lib/format'
 import type { SessionStep } from '@/lib/training'
 import type { TrackPoint } from '@/lib/geo'
 import { summarizeTrack } from '@/lib/runStats'
+import { paceUnit } from '@/lib/settings'
 import type { RunStep, RunStepKind } from '@/lib/stepProgress'
 import RunSummaryView from '../RunSummaryView.vue'
 
@@ -84,6 +85,7 @@ describe('RunSummaryView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
+    paceUnit.value = 'pace'
   })
 
   it('shows distance, time, moving time and average pace with the route', async () => {
@@ -116,6 +118,60 @@ describe('RunSummaryView', () => {
     const wrapper = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
     await flushPromises()
     expect(wrapper.findAll('[aria-label="Pace per km"] .chart .mark')).toHaveLength(2)
+    await wrapper.find('.stat--button').trigger('click')
+    expect(wrapper.findAll('[aria-label="Speed per km"] .chart .mark')).toHaveLength(2)
+  })
+
+  describe('pace or speed (#218)', () => {
+    const paceButtons = (wrapper: ReturnType<typeof mount>) => wrapper.findAll('.stat--button')
+    const labels = (wrapper: ReturnType<typeof mount>) =>
+      paceButtons(wrapper).map((b) => b.find('.stat__label').text())
+    const values = (wrapper: ReturnType<typeof mount>) =>
+      paceButtons(wrapper).map((b) => b.find('.stat__value').text())
+    const split = (wrapper: ReturnType<typeof mount>) => wrapper.find('.split__pace').text()
+
+    it('starts in pace; a tap on either number switches both and the splits', async () => {
+      const { wrapper } = await open()
+      expect(labels(wrapper)).toEqual(['Avg pace (min/km)', 'Moving pace (min/km)'])
+      // 33.4 m in 3 s elapsed and 6 s moving
+      expect(values(wrapper)).toEqual(['1:30', '3:00'])
+      expect(split(wrapper)).toBe('3:00 /km')
+
+      await paceButtons(wrapper)[0]!.trigger('click')
+      expect(labels(wrapper)).toEqual(['Avg speed (km/h)', 'Moving speed (km/h)'])
+      expect(values(wrapper)).toEqual(['40.0', '20.0'])
+      expect(split(wrapper)).toBe('20.0 km/h')
+      expect(paceButtons(wrapper)[0]!.attributes('aria-label')).toBe(
+        'Avg speed (km/h): 40.0. Show pace',
+      )
+
+      await paceButtons(wrapper)[1]!.trigger('click')
+      expect(labels(wrapper)).toEqual(['Avg pace (min/km)', 'Moving pace (min/km)'])
+      expect(split(wrapper)).toBe('3:00 /km')
+    })
+
+    it('keeps the choice for the next run opened, also a bike ride', async () => {
+      const first = await open()
+      await paceButtons(first.wrapper)[0]!.trigger('click')
+      first.wrapper.unmount()
+      const { wrapper } = await open()
+      expect(labels(wrapper)[0]).toBe('Avg speed (km/h)')
+      await wrapper.find('[aria-label="Cycling"]').trigger('click')
+      await flushPromises()
+      expect(labels(wrapper)[0]).toBe('Avg speed (km/h)')
+      await paceButtons(wrapper)[0]!.trigger('click')
+      expect(labels(wrapper)[0]).toBe('Avg pace (min/km)')
+    })
+
+    it('shows no speed for a run without distance', async () => {
+      paceUnit.value = 'speed'
+      const repo = createMemoryRunRepository()
+      await repo.createRun({ ...record, distanceM: 0, movingMs: 0 })
+      useRunStore().useRepository(repo)
+      const wrapper = mount(RunSummaryView, { global: { stubs: { RouteMap } } })
+      await flushPromises()
+      expect(values(wrapper)).toEqual(['--.-', '--.-'])
+    })
   })
 
   describe('activity (#258)', () => {
@@ -432,6 +488,14 @@ describe('RunSummaryView', () => {
       expect(wrapper.find('.stats').text()).toContain('0.33')
       expect(wrapper.find('.map-stub').attributes('data-part')).toBe('main')
       expect(wrapper.find('.splits').text()).toContain('0.33 km')
+    })
+
+    it('shows the picked part in km/h too (#218)', async () => {
+      const wrapper = await openSession()
+      await pick(wrapper, 'Main work')
+      await wrapper.find('.stat--button').trigger('click')
+      expect(wrapper.find('.stat--button').text()).toBe('20.0Avg speed (km/h)')
+      expect(wrapper.find('.split__pace').text()).toBe('20.0 km/h')
     })
 
     it('exports the picked part, named after it; the full record as before', async () => {

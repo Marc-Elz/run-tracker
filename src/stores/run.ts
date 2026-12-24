@@ -11,6 +11,8 @@ import {
 } from '@/lib/runStats'
 import { toSegments } from '@/lib/runSummary'
 import { loadRouteOverviews } from '@/lib/routeOverview'
+import type { FillOptions } from '@/lib/runCache'
+import { loadRunEfforts } from '@/lib/runEffort'
 import { MAX_RUN_NAME_LENGTH } from '@/lib/format'
 import { applyChange, closeOpenStep, type RunStep, type StepChange } from '@/lib/stepProgress'
 import type { Activity, RunRecord, RunRepository, StoredPoint } from '@/lib/db/runRepository'
@@ -342,6 +344,9 @@ export const useRunStore = defineStore('run', () => {
   /** Finished runs with their route for the all-routes map; builds missing overviews first. */
   const loadOverviews = (onProgress?: (done: number, total: number) => void) =>
     loadRouteOverviews(repo, onProgress)
+  /** The running of these runs for Trends (#266); works out and saves what is missing first */
+  const loadEfforts = (runs: readonly RunRecord[], options?: FillOptions) =>
+    loadRunEfforts(repo, runs, options)
   const importRun = (
     run: RunRecord,
     points: StoredPoint[],
@@ -565,6 +570,7 @@ export const useRunStore = defineStore('run', () => {
     setTestRun,
     loadPoints,
     loadOverviews,
+    loadEfforts,
     deleteRun,
     importRun,
     loadRunSteps,

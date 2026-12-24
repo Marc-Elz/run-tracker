@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { formatRunCount } from '@/lib/format'
-import { dayLevel, newestWithRuns, type Bucket } from '@/lib/trends'
+import { dayLevel, newestWith, type Bucket } from '@/lib/trends'
 import { formatTrendDay, formatTrendKm } from '@/lib/trendsText'
 
 /**
@@ -24,7 +24,7 @@ const STEP = SQUARE + 3
 const HEAD = 20
 const MIN_LABEL_GAP = 30
 
-const picked = ref(newestWithRuns(props.days))
+const picked = ref(newestWith(props.days, (d) => d.count > 0))
 const scroller = ref<HTMLElement | null>(null)
 const grid = ref<HTMLElement | null>(null)
 const showNewest = () => {
@@ -33,7 +33,7 @@ const showNewest = () => {
 onMounted(showNewest)
 watch(
   () => props.days,
-  (days) => (picked.value = newestWithRuns(days)),
+  (days) => (picked.value = newestWith(days, (d) => d.count > 0)),
   { flush: 'sync' }, // before the next drawing, which must not look for a day that is gone
 )
 watch(() => props.days, showNewest, { flush: 'post' })

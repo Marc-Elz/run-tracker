@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fitLabels, paceTicks, scale, ticksFromZero } from '../chart'
+import { fitLabels, linePieces, paceTicks, scale, speedTicks, ticksFromZero } from '../chart'
 
 describe('ticksFromZero', () => {
   it.each([
@@ -20,18 +20,6 @@ describe('ticksFromZero', () => {
   })
 })
 
-describe('paceTicks', () => {
-  it.each([
-    [380, 440, [450, 420, 390, 360]],
-    [375, 492, [540, 480, 420, 360]],
-    [390, 720, [720, 600, 480, 360]],
-    [120, 1200, [1200, 900, 600, 300, 0]],
-    [390, 390, [420, 390]],
-  ])('covers %s to %s in round steps, slowest first', (fastest, slowest, ticks) => {
-    expect(paceTicks(fastest, slowest)).toEqual(ticks)
-  })
-})
-
 describe('scale', () => {
   it('maps a range onto another, also backwards, as up on a screen is less', () => {
     const y = scale([0, 20], [150, 10])
@@ -42,5 +30,40 @@ describe('scale', () => {
 describe('fitLabels', () => {
   it('leaves out labels too close to the last one kept', () => {
     expect(fitLabels(['Jan', '', 'Feb', '', 'Mar'], 10, 30)).toEqual(['Jan', '', '', '', 'Mar'])
+  })
+})
+
+describe('paceTicks (#266)', () => {
+  it.each([
+    [355, 425, [450, 420, 390, 360, 330]],
+    [350, 640, [660, 600, 540, 480, 420, 360, 300]],
+    [360, 360, [390, 360]],
+  ])('covers %s to %s s/km, slowest first', (fastest, slowest, ticks) => {
+    expect(paceTicks(fastest, slowest)).toEqual(ticks)
+  })
+
+  it('stays readable with a very slow outlier', () => {
+    const ticks = paceTicks(350, 3000)
+    expect(ticks.length).toBeLessThanOrEqual(8)
+    expect(ticks[0]).toBeGreaterThanOrEqual(3000)
+    expect(ticks[ticks.length - 1]).toBeLessThanOrEqual(350)
+  })
+})
+
+describe('speedTicks (#67)', () => {
+  it.each([
+    [8.8, 9.6, [8.5, 9, 9.5, 10]],
+    [5.1, 9.5, [5, 6, 7, 8, 9, 10]],
+    [3, 14, [2, 4, 6, 8, 10, 12, 14]],
+    [9, 9, [9, 9.5]],
+  ])('covers %s to %s km/h, slowest first', (slowest, fastest, ticks) => {
+    expect(speedTicks(slowest, fastest)).toEqual(ticks)
+  })
+})
+
+describe('linePieces (#266)', () => {
+  it('breaks the line at missing values and keeps a lone point', () => {
+    expect(linePieces([null, 5, 6, null, null, 7, null, 0, 1])).toEqual([[1, 2], [5], [7, 8]])
+    expect(linePieces([null])).toEqual([])
   })
 })

@@ -9,13 +9,20 @@ export function formatDuration(ms: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
 }
 
+/** Whether a pace can be shown; slower than 60 min/km is walking-pace noise, not a run */
+const isKnownPace = (secPerKm: number | null): secPerKm is number =>
+  secPerKm !== null && Number.isFinite(secPerKm) && secPerKm > 0 && secPerKm < 3600
+
 /** Seconds per km -> "5:30", or "--:--" when unknown. */
 export function formatPace(secPerKm: number | null): string {
-  if (secPerKm === null || !Number.isFinite(secPerKm) || secPerKm <= 0) return '--:--'
-  // Anything slower than 60 min/km is walking-pace noise, not a run
-  if (secPerKm >= 3600) return '--:--'
+  if (!isKnownPace(secPerKm)) return '--:--'
   const total = Math.round(secPerKm)
   return `${Math.floor(total / 60)}:${pad(total % 60)}`
+}
+
+/** Seconds per km -> "10.9" (km/h), or "--.-" whenever formatPace has no pace to show (#218). */
+export function formatSpeed(secPerKm: number | null): string {
+  return isKnownPace(secPerKm) ? (3600 / secPerKm).toFixed(1) : '--.-'
 }
 
 /** Metres -> "2.35" (km, two decimals). */

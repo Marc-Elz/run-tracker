@@ -20,3 +20,9 @@
 .card__picked b {
   color: #f4f6f8;
 }
+
+.card__note {
+  margin: 0.5rem 0 0;
+  color: #9aa5b1;
+  font-size: 0.85rem;
+}

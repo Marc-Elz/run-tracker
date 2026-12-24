@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { paceUnit } from '@/lib/settings'
 import type { PaceChartData, PaceMark } from '@/lib/stepPace'
 import PaceChart from '../PaceChart.vue'
 
@@ -20,9 +21,9 @@ const session: PaceChartData = { per: 'step', marks: runs, allSteps: [warmup, ..
 const show = (chart: PaceChartData) => {
   const wrapper = mount(PaceChart, { props: { chart } })
   const button = (text: string) => wrapper.findAll('button').find((b) => b.text() === text)!
-  // Unmeasured, the graph is 312 wide with 42 for the values
+  // Unmeasured, the graph is 312 wide with about 35 for the values
   const tap = (i: number, count: number) =>
-    wrapper.find('.chart').trigger('click', { clientX: 42 + (270 / count) * (i + 0.5) })
+    wrapper.find('.chart').trigger('click', { clientX: 35 + (277 / count) * (i + 0.5) })
   return { wrapper, button, tap, picked: () => wrapper.find('.pace__picked').text() }
 }
 /** Height of each mark on the screen: lower is faster */
@@ -32,6 +33,10 @@ const heights = (wrapper: ReturnType<typeof mount>) =>
     .map((m) => Number(m.attributes('transform')!.match(/ (\S+)\)/)![1]))
 
 describe('PaceChart (#67)', () => {
+  afterEach(() => {
+    paceUnit.value = 'pace'
+  })
+
   it('opens on the run steps with the last one picked and the targets marked', () => {
     const { wrapper, picked } = show(session)
     expect(wrapper.findAll('.chart .mark')).toHaveLength(3)
@@ -93,6 +98,31 @@ describe('PaceChart (#67)', () => {
     })
     expect(Math.max(...heights(wrapper))).toBe(150)
     expect(picked()).toContain('40:00 /km')
+  })
+
+  it('follows the choice for km/h (#218), faster still higher', async () => {
+    const { wrapper, tap, picked } = show(session)
+    await tap(2, 3)
+    paceUnit.value = 'speed'
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('h2').text()).toBe('Speed per step')
+    expect(wrapper.attributes('aria-label')).toBe('Speed per step')
+    expect(picked()).toContain('Run 3 · 7.3 km/h')
+    expect(picked()).toContain('Target 8.9–9.6 · too slow')
+    expect(wrapper.findAll('.chart text').map((t) => t.text())).toEqual(
+      expect.arrayContaining(['7.0', '9.5']),
+    )
+    expect(wrapper.findAll('.chart .mark path')).toHaveLength(1)
+    const [first, , last] = heights(wrapper)
+    expect(first).toBeLessThan(last!)
+    const band = wrapper.find('.chart .target')
+    expect(Number(band.attributes('height'))).toBeGreaterThan(2)
+  })
+
+  it('writes no value for 0 on a wide pace axis', () => {
+    const marks = [mark(1, { paceSecPerKm: 270 }), mark(2, { paceSecPerKm: 2400 })]
+    const { wrapper } = show({ ...session, marks })
+    expect(wrapper.find('.chart').text()).not.toContain('--:--')
   })
 
   it('shows kilometres without switch, target or legend', () => {
