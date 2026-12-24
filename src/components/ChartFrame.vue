@@ -16,6 +16,8 @@ const props = defineProps<{
   formatTick?: (value: number) => string
   /** One per place, '' for none; those that don't fit are left out */
   labels: string[]
+  /** Least distance between two labels, in px */
+  labelGap?: number
   /** What the graph shows, for a screen reader */
   label: string
   /** The picked place in words, for a screen reader */
@@ -26,6 +28,7 @@ const picked = defineModel<number>({ required: true })
 const HEIGHT = 176
 const TOP = 8
 const BOTTOM = 150
+/** Room for month names */
 const LABEL_GAP = 38
 
 const tickTexts = computed(() =>
@@ -53,7 +56,7 @@ const x = (index: number) => left.value + step.value * (index + 0.5)
 const y = computed(() =>
   scale([props.ticks[0]!, props.ticks[props.ticks.length - 1]!], [BOTTOM, TOP]),
 )
-const shownLabels = computed(() => fitLabels(props.labels, step.value, LABEL_GAP))
+const shownLabels = computed(() => fitLabels(props.labels, step.value, props.labelGap ?? LABEL_GAP))
 
 function pick(index: number) {
   picked.value = Math.min(Math.max(index, 0), props.count - 1)

@@ -23,6 +23,18 @@ export function paceTicks(fastest: number, slowest: number): number[] {
   return Array.from({ length: steps + 1 }, (_, i) => (top + steps - i) * step)
 }
 
+/** Km/h between the grid lines of a speed axis */
+const SPEED_STEPS = [0.5, 1, 2, 5, 10]
+
+/** Axis values around speeds in km/h, slowest first; as many as a pace axis has at most */
+export function speedTicks(slowest: number, fastest: number): number[] {
+  const steps = (s: number) => Math.max(1, Math.ceil(fastest / s) - Math.floor(slowest / s))
+  const step =
+    SPEED_STEPS.find((s) => steps(s) <= MAX_PACE_STEPS) ?? Math.ceil(fastest / MAX_PACE_STEPS)
+  const bottom = Math.floor(slowest / step)
+  return Array.from({ length: steps(step) + 1 }, (_, i) => (bottom + i) * step)
+}
+
 /** The places of a line in unbroken pieces: a missing value (null) breaks the line */
 export function linePieces(values: readonly (number | null)[]): number[][] {
   const pieces: number[][] = []
