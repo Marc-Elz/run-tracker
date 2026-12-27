@@ -95,6 +95,15 @@ const pauses = ref<{ rows: PauseRow[]; totalMs: number }>({ rows: [], totalMs: 0
 const selectedPause = ref<number | null>(null)
 // The step shown on the map and in the pace chart (#282), by its position
 const selectedStep = ref<number | null>(null)
+// The picked step in words under the map, since its chart is further down; null without a step chart
+const stepLine = computed(() => {
+  if (pace.value?.per !== 'step' || runParts.value.stretches.length === 0) return null
+  const mark = (pace.value.allSteps ?? pace.value.marks).find((m) => m.id === selectedStep.value)
+  if (!mark) return 'Tap a segment to see its pace'
+  return mark.paceSecPerKm === null
+    ? mark.name
+    : `${mark.name} · ${formatSplitPace(mark.paceSecPerKm)}`
+})
 const mapBox = ref<HTMLElement | null>(null)
 
 /** Show a pause (tap again to let go); bring the map into view when the list is further down */
@@ -412,6 +421,15 @@ onMounted(loadRun)
           @select-step="selectStep"
         />
       </div>
+      <!-- Always there, so picking in the chart doesn't move the page under the finger -->
+      <p
+        v-if="stepLine"
+        class="step-line"
+        :class="{ 'step-line--picked': selectedStep !== null }"
+        role="status"
+      >
+        {{ stepLine }}
+      </p>
       <ul v-if="legend.length > 0" class="legend" aria-label="Map colours">
         <li v-for="kind in legend" :key="kind" class="legend__item">
           <span
@@ -656,6 +674,18 @@ onMounted(loadRun)
 
 .splits {
   padding: 0 1.5rem 1.5rem;
+}
+
+.step-line {
+  margin: 0;
+  padding: 0.75rem 1.5rem 0;
+  color: #9aa5b1;
+  font-variant-numeric: tabular-nums;
+}
+
+.step-line--picked {
+  color: #f4f6f8;
+  font-weight: 700;
 }
 
 .legend {

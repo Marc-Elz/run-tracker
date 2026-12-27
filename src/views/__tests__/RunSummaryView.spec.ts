@@ -548,10 +548,23 @@ describe('RunSummaryView', () => {
       expect(step()).toBeUndefined()
     })
 
+    it('names the picked step with its pace under the map (#282)', async () => {
+      const wrapper = await openSession()
+      const line = () => wrapper.find('.step-line').text()
+      expect(line()).toBe('Tap a segment to see its pace')
+      await wrapper.find('.run-stub').trigger('click')
+      expect(line()).toBe('Run · 3:00 /km')
+      await wrapper.find('.stat--button').trigger('click')
+      expect(line()).toBe('Run · 20.0 km/h')
+      await wrapper.find('.beside-stub').trigger('click')
+      expect(line()).toBe('Tap a segment to see its pace')
+    })
+
     it('shows no picker or legend for a run without steps', async () => {
       const wrapper = await openSession(false)
       expect(picker(wrapper).exists()).toBe(false)
       expect(wrapper.find('.legend').exists()).toBe(false)
+      expect(wrapper.find('.step-line').exists()).toBe(false)
       expect(wrapper.find('.map-stub').attributes('data-stretches')).toBe('')
     })
   })
