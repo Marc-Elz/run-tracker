@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ChartFrame from '@/components/ChartFrame.vue'
 import { linePieces, paceTicks, speedTicks } from '@/lib/chart'
 import { formatPace, formatSpeed } from '@/lib/format'
@@ -16,8 +16,11 @@ const props = defineProps<{ chart: PaceChartData }>()
 const showAll = ref(false)
 const marks = computed(() => (showAll.value && props.chart.allSteps) || props.chart.marks)
 
-/** Picked by id, so a step stays picked in the other view; the last mark until one is tapped */
-const pickedId = ref<number | null>(null)
+/**
+ * Picked by id, so a step stays picked in the other view; the last mark until one is tapped. The
+ * run summary shares it with the map (#282).
+ */
+const pickedId = defineModel<number | null>({ default: null })
 const picked = computed({
   get: () => {
     const index = marks.value.findIndex((m) => m.id === pickedId.value)
@@ -26,6 +29,19 @@ const picked = computed({
   set: (index) => (pickedId.value = marks.value[index]!.id),
 })
 const mark = computed(() => marks.value[picked.value]!)
+
+const has = (list: readonly PaceMark[], id: number | null) => list.some((m) => m.id === id)
+
+/** A step picked on the map that is no run step only shows among all steps */
+watch(pickedId, (id) => {
+  if (!has(marks.value, id) && has(props.chart.allSteps ?? [], id)) showAll.value = true
+})
+
+/** Back to the run steps: let go of a step they don't have, so the map doesn't show another one */
+function showRuns() {
+  showAll.value = false
+  if (!has(props.chart.marks, pickedId.value)) pickedId.value = null
+}
 
 /** Pace or km/h, as chosen on the numbers above (#218) */
 const showSpeed = computed(() => paceUnit.value === 'speed')
@@ -97,9 +113,7 @@ const TRIANGLE = 'M-6 -5H6L0 6Z'
   <section class="pace" :aria-label="title">
     <h2 class="pace__heading">{{ title }}</h2>
     <div v-if="chart.allSteps" class="pace__switch" role="group" aria-label="Steps in the chart">
-      <button class="pace__view" :aria-pressed="!showAll" @click="showAll = false">
-        Run steps
-      </button>
+      <button class="pace__view" :aria-pressed="!showAll" @click="showRuns()">Run steps</button>
       <button class="pace__view" :aria-pressed="showAll" @click="showAll = true">All steps</button>
     </div>
     <p class="pace__picked">

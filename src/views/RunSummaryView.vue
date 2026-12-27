@@ -93,6 +93,17 @@ const pace = ref<PaceChartData | null>(null)
 // Auto-pauses (#154): the list, their total, and the one shown on the map
 const pauses = ref<{ rows: PauseRow[]; totalMs: number }>({ rows: [], totalMs: 0 })
 const selectedPause = ref<number | null>(null)
+// The step shown on the map and in the pace chart (#282), by its position
+const selectedStep = ref<number | null>(null)
+// The picked step in words under the map, since its chart is further down; null without a step chart
+const stepLine = computed(() => {
+  if (pace.value?.per !== 'step' || runParts.value.stretches.length === 0) return null
+  const mark = (pace.value.allSteps ?? pace.value.marks).find((m) => m.id === selectedStep.value)
+  if (!mark) return 'Tap a segment to see its pace'
+  return mark.paceSecPerKm === null
+    ? mark.name
+    : `${mark.name} · ${formatSplitPace(mark.paceSecPerKm)}`
+})
 const mapBox = ref<HTMLElement | null>(null)
 
 /** Show a pause (tap again to let go); bring the map into view when the list is further down */
@@ -100,6 +111,11 @@ function selectPause(position: number) {
   selectedPause.value = selectedPause.value === position ? null : position
   if (selectedPause.value !== null)
     mapBox.value?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+}
+
+/** A tap on the map: show a step, or let go with a second tap or one beside the route */
+function selectStep(step: number | null) {
+  selectedStep.value = selectedStep.value === step ? null : step
 }
 
 const exporting = ref(false)
@@ -148,6 +164,7 @@ async function loadRun() {
     })
     pauses.value = pauseList(storedPauses)
     selectedPause.value = null
+    selectedStep.value = null
     record.value = found
     points.value = stored
     summary.value = buildRunSummary(found, stored)
@@ -399,9 +416,20 @@ onMounted(loadRun)
           :lost-spot="gap?.spot ?? null"
           :stretches="runParts.stretches"
           :part="picked"
+          :step="selectedStep"
           @select-pause="selectPause"
+          @select-step="selectStep"
         />
       </div>
+      <!-- Always there, so picking in the chart doesn't move the page under the finger -->
+      <p
+        v-if="stepLine"
+        class="step-line"
+        :class="{ 'step-line--picked': selectedStep !== null }"
+        role="status"
+      >
+        {{ stepLine }}
+      </p>
       <ul v-if="legend.length > 0" class="legend" aria-label="Map colours">
         <li v-for="kind in legend" :key="kind" class="legend__item">
           <span
@@ -447,7 +475,9 @@ onMounted(loadRun)
         @linked="record.sessionId = $event"
       />
 
-      <PaceChart v-if="pace" :chart="pace" />
+      <!-- Only steps are on the map too; a chart per km keeps its own pick -->
+      <PaceChart v-if="pace?.per === 'step'" v-model="selectedStep" :chart="pace" />
+      <PaceChart v-else-if="pace" :chart="pace" />
 
       <section v-if="splits.length > 0" class="splits" aria-label="Splits">
         <h2 class="splits__heading">Splits</h2>
@@ -644,6 +674,18 @@ onMounted(loadRun)
 
 .splits {
   padding: 0 1.5rem 1.5rem;
+}
+
+.step-line {
+  margin: 0;
+  padding: 0.75rem 1.5rem 0;
+  color: #9aa5b1;
+  font-variant-numeric: tabular-nums;
+}
+
+.step-line--picked {
+  color: #f4f6f8;
+  font-weight: 700;
 }
 
 .legend {

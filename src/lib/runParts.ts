@@ -36,17 +36,22 @@ function lastIndex<T>(items: readonly T[], match: (item: T) => boolean): number 
   return -1
 }
 
-/** What a stretch of the route belongs to, innermost part first: drawn in its own colour */
-export type StretchKind = 'main' | 'edge' | 'rest'
+/**
+ * What a stretch of the route is: running or walking in the main work (#282), its warm-up and
+ * cool-down, or outside the session. Each is drawn in its own colour.
+ */
+export type StretchKind = 'run' | 'walk' | 'edge' | 'rest'
 
 export const STRETCH_COLORS: Record<StretchKind, string> = {
-  main: '#f5c451',
+  run: '#f5c451',
+  walk: '#a66bf0',
   edge: '#6cb4ee',
   rest: '#7d8790',
 }
 
 export const STRETCH_LABELS: Record<StretchKind, string> = {
-  main: 'Main work',
+  run: 'Run',
+  walk: 'Walk/recovery',
   edge: 'Warm-up/cool-down',
   rest: 'Rest',
 }
@@ -168,21 +173,23 @@ export interface RunPart {
   elapsedMs: number
 }
 
-/** A stretch of the route in the colour of the innermost part it belongs to */
+/** A stretch of the route: one step, or what lies before or after the session */
 export interface Stretch {
   kind: StretchKind
+  /** Position of its step, the same as the step's mark on the pace chart; null outside the steps */
+  step: number | null
   lines: LngLat[][]
 }
 
 export interface RunParts {
   /** The parts to offer, full record first; a part identical to the one around it is left out */
   parts: RunPart[]
-  /** The route split by part, for the map; empty for a run without session steps */
+  /** The route split by step, for the map; empty for a run without session steps */
   stretches: Stretch[]
 }
 
 /**
- * The parts of a run and its route coloured by part. A run without steps (a free run, an
+ * The parts of a run and its route split by step. A run without steps (a free run, an
  * imported one, steps that could not be read) has only the full record and no stretches.
  */
 export function buildRunParts(
@@ -227,25 +234,31 @@ export function buildRunParts(
   }
 
   // Neighbouring stretches share their boundary fix, so the coloured line has no gaps
-  const pieces: [StretchKind, Loc, Loc][] = main
-    ? [
-        ['rest', runStart, session.from],
-        ['edge', session.from, main.from],
-        ['main', main.from, main.to],
-        ['edge', main.to, session.to],
-        ['rest', session.to, runEnd],
-      ]
-    : [
-        ['rest', runStart, session.from],
-        ['edge', session.from, session.to],
-        ['rest', session.to, runEnd],
-      ]
+  const sorted = [...steps].sort((a, b) => a.position - b.position)
+  const starts = sorted.map((s): Loc =>
+    locate(anchors, { elapsedMs: s.startedElapsedMs, distanceM: s.startedDistanceM })!,
+  )
+  const firstMain = sorted.findIndex((s) => s.kind !== 'warmup')
+  const lastMain = lastIndex(sorted, (s) => s.kind !== 'cooldown')
+  const kindOf = (step: RunStep, i: number): StretchKind => {
+    if (firstMain === -1 || i < firstMain || i > lastMain) return 'edge'
+    return step.kind === 'run' ? 'run' : 'walk'
+  }
+  const pieces: [Omit<Stretch, 'lines'>, Loc, Loc][] = [
+    [{ kind: 'rest', step: null }, runStart, session.from],
+    ...sorted.map((step, i): [Omit<Stretch, 'lines'>, Loc, Loc] => [
+      { kind: kindOf(step, i), step: step.position },
+      starts[i]!,
+      starts[i + 1] ?? session.to,
+    ]),
+    [{ kind: 'rest', step: null }, session.to, runEnd],
+  ]
   const stretches: Stretch[] = []
-  for (const [kind, a, b] of pieces) {
+  for (const [stretch, a, b] of pieces) {
     const lines = slice(segments, a, b)
       .map((seg) => acceptedPoints(seg).map((p): LngLat => [p.lon, p.lat]))
       .filter((line) => line.length > 1)
-    if (lines.length > 0) stretches.push({ kind, lines })
+    if (lines.length > 0) stretches.push({ ...stretch, lines })
   }
   return { parts, stretches }
 }
@@ -278,11 +291,11 @@ export function partHasRoute(part: RunPart): boolean {
 
 /**
  * How a stretch shows while a part is picked: faint when it lies outside the part. The parts are
- * nested (full ⊃ session ⊃ main) and stretches are tagged by their innermost part, so a stretch
- * is outside when its kind ranks below the picked part.
+ * nested (full ⊃ session ⊃ main) and a stretch's kind tells its innermost part, so a stretch is
+ * outside when its kind ranks below the picked part.
  */
 export function isDimmed(kind: StretchKind, picked: RunPartKind): boolean {
-  const stretchRank: Record<StretchKind, number> = { rest: 0, edge: 1, main: 2 }
+  const stretchRank: Record<StretchKind, number> = { rest: 0, edge: 1, walk: 2, run: 2 }
   const partRank: Record<RunPartKind, number> = { full: 0, session: 1, main: 2 }
   return stretchRank[kind] < partRank[picked]
 }
