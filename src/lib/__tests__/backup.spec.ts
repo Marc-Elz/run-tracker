@@ -294,6 +294,18 @@ describe('buildBackup and parseBackup', () => {
     expect(parsed.rejected).toBe(11)
   })
 
+  it('keeps the bonus round of a step, and rejects a bad one (#285)', () => {
+    const entry = (steps: unknown) => ({ run: run('a'), points: [], steps })
+    const read = (steps: unknown) =>
+      parseBackup(JSON.stringify({ ...JSON.parse(buildBackup([], [], 1)), runs: [entry(steps)] }))
+    const steps = [runStep(0), runStep(1, { bonus: 2 })]
+    expect(read(steps).runs[0]!.steps).toEqual(steps)
+    expect(read(steps).runs[0]!.steps![0]).not.toHaveProperty('bonus')
+    for (const bonus of [0, -1, 1.5, 'x', null]) {
+      expect(read([{ ...runStep(0), bonus }]).rejected).toBe(1)
+    }
+  })
+
   it('reads a run without steps as none, and rejects a run with a bad step list (#101)', () => {
     const entry = (steps: unknown) => ({ run: run('x'), points: [], steps })
     const text = JSON.stringify({

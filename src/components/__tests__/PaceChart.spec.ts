@@ -92,6 +92,12 @@ describe('PaceChart (#67)', () => {
     expect(wrapper.emitted('update:modelValue')).toEqual([[null]])
   })
 
+  it('picks the last step too, which is shown before anything is picked (#285)', async () => {
+    const { wrapper, tap } = show(session)
+    await tap(2, 3)
+    expect(wrapper.emitted('update:modelValue')).toEqual([[3]])
+  })
+
   it('leaves a gap for a step without a pace', async () => {
     const { wrapper, tap, picked } = show({
       ...session,

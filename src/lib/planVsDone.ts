@@ -108,13 +108,14 @@ function stepIsOff(step: RunStep): boolean {
  * How a run went against its session's run steps (#134). Only run steps count: warm-up, cool-down,
  * walk and recovery steps, and anything after the last step (the walk home), never do. A step is
  * judged as it was recorded; planned run steps after the last recorded one were never reached and
- * count as missed. Null when there is nothing to judge: a run without recorded steps (a free run
+ * count as missed. Bonus rounds (#285) are extra, so they never count either. Null when there is nothing to judge: a run without recorded steps (a free run
  * linked afterwards) or a session without run steps. Only a hint: it never changes "done".
  */
 export function judgeRunSteps(
   planned: readonly TimelineStep[],
-  recorded: readonly RunStep[],
+  all: readonly RunStep[],
 ): RunStepVerdict | null {
+  const recorded = all.filter((s) => !s.bonus)
   if (recorded.length === 0) return null
   const last = Math.max(...recorded.map((s) => s.position))
   const steps: { step: TimelineStep; recorded: RunStep | null }[] = [

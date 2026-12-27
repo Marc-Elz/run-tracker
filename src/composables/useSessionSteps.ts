@@ -4,9 +4,13 @@ import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
 import {
   advanceSteps,
+  bonusPhase,
   expandSteps,
   nextStepByHand,
+  startBonusRound,
+  startedBonus,
   stepProgress,
+  withBonusRounds,
   type StepTotals,
   type TimelineStep,
 } from '@/lib/stepProgress'
@@ -19,18 +23,22 @@ import {
 export function useSessionSteps() {
   const run = useRunStore()
   const training = useTrainingStore()
-  const { status, sessionId, runSteps, elapsedMs, distanceM } = storeToRefs(run)
-  const timeline = ref<TimelineStep[]>([])
+  const { status, sessionId, runSteps, bonusRounds, elapsedMs, distanceM } = storeToRefs(run)
+  /** The session's steps as planned; `timeline` adds the bonus rounds of this run (#285) */
+  const scheduled = ref<TimelineStep[]>([])
+  const timeline = computed(() =>
+    withBonusRounds(scheduled.value, runSteps.value, bonusRounds.value),
+  )
 
   // Null again when the link could not be stored: a free run after all, so no steps are written
   watch(
     sessionId,
     async (id) => {
-      timeline.value = []
+      scheduled.value = []
       if (id === null) return
       try {
         const steps = await training.loadSteps(id)
-        if (sessionId.value === id) timeline.value = expandSteps(steps)
+        if (sessionId.value === id) scheduled.value = expandSteps(steps)
       } catch (err) {
         console.warn('[db] could not load the steps of this session', err)
       }
@@ -64,5 +72,28 @@ export function useSessionSteps() {
       : null,
   )
 
-  return { progress, nextStep, timeline }
+  /** Null when this run can't have bonus rounds; `waiting` counts the ones not started yet */
+  const bonus = computed(() => {
+    const phase = progress.value && bonusPhase(scheduled.value, runSteps.value, bonusRounds.value)
+    if (!phase) return null
+    return { phase, waiting: Math.max(0, bonusRounds.value - startedBonus(runSteps.value)) }
+  })
+
+  /** One bonus round more or less, while rounds are still being run; a started one stays */
+  function changeBonus(by: 1 | -1) {
+    if (bonus.value?.phase !== 'add' || bonus.value.waiting + by < 0) return
+    run.setBonusRounds(startedBonus(runSteps.value) + bonus.value.waiting + by)
+  }
+
+  /** Starts `rounds` bonus rounds now, in the cool-down or after the session is done */
+  function startBonus(rounds: number) {
+    if (status.value !== 'running') return
+    const before = startedBonus(runSteps.value)
+    const change = startBonusRound(scheduled.value, runSteps.value, totals.value)
+    if (!change) return
+    run.applyStepChange(change)
+    run.setBonusRounds(before + rounds)
+  }
+
+  return { progress, nextStep, timeline, bonus, changeBonus, startBonus }
 }

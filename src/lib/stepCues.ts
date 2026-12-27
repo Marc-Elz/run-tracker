@@ -83,10 +83,23 @@ function spokenPace(step: TimelineStep): string {
 const MIN_HALFWAY_ROUNDS = 4
 
 /** What is said before the step that starts a round: the middle one (#284) and the final one */
-function roundText(step: TimelineStep, previous: TimelineStep | null): string {
+function roundText(
+  step: TimelineStep,
+  previous: TimelineStep | null,
+  upcoming: readonly TimelineStep[],
+): string {
+  if (step.bonus) {
+    if (previous?.bonus === step.bonus) return ''
+    const more = upcoming.some((s) => s.bonus && s.bonus !== step.bonus)
+    return more ? 'Bonus round. ' : 'Last one. Bonus round. '
+  }
   const { repetition: round, repetitions: rounds } = step
   if (round === null || rounds === null || previous?.repetition === round) return ''
-  if (rounds > 1 && round === rounds) return 'Last one. '
+  if (rounds > 1 && round === rounds) {
+    // Bonus rounds follow the last repeat (#285): then one of those is the last one
+    const lastRepeat = !upcoming.some((s) => s.repetition === 1)
+    return lastRepeat && upcoming.some((s) => s.bonus) ? '' : 'Last one. '
+  }
   // Round 4 of 6, and the middle one of an odd number: round 3 of 5
   const middle = Math.floor(rounds / 2) + 1
   return rounds >= MIN_HALFWAY_ROUNDS && round === middle
@@ -96,11 +109,15 @@ function roundText(step: TimelineStep, previous: TimelineStep | null): string {
 
 /**
  * "Run, 1 minute, pace 5 minutes per kilometre", after "Halfway. Round 4 of 6." or "Last one." at
- * the start of such a round
+ * the start of such a round. `upcoming`: the steps after it, which tell whether a round is the last.
  */
-export function announceText(step: TimelineStep, previous: TimelineStep | null): string {
+export function announceText(
+  step: TimelineStep,
+  previous: TimelineStep | null,
+  upcoming: readonly TimelineStep[] = [],
+): string {
   const parts = [STEP_KIND_LABELS[step.kind], spokenTarget(step), spokenPace(step)].filter(Boolean)
-  return roundText(step, previous) + parts.join(', ')
+  return roundText(step, previous, upcoming) + parts.join(', ')
 }
 
 /** "Run in 10 seconds" / "Walk in 50 metres": what is coming, said just before it */
@@ -141,9 +158,14 @@ export function nextStepCue(
   if (open) {
     if (open.position > state.announced) {
       return {
-        text: announceText(open, timeline[open.position - 1] ?? null),
+        text: announceText(
+          open,
+          timeline[open.position - 1] ?? null,
+          timeline.slice(open.position + 1),
+        ),
         vibrate: true,
-        state: { ...state, announced: open.position, warned: open.position - 1 },
+        // A bonus round can follow a done session (#285), which is then done once more
+        state: { announced: open.position, warned: open.position - 1, doneSaid: false },
       }
     }
     const next = timeline[open.position + 1]

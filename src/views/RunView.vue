@@ -11,6 +11,8 @@ import { useSessionSteps } from '@/composables/useSessionSteps'
 import { useStepCues } from '@/composables/useStepCues'
 import { usePaceCoach } from '@/composables/usePaceCoach'
 import { useAutoPause } from '@/composables/useAutoPause'
+import { useBackInterceptor } from '@/composables/useBackButton'
+import BonusPanel from '@/components/BonusPanel.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import SessionPicker from '@/components/SessionPicker.vue'
 import { autoPause, cueConfig, slowestRunPace, slowestWalk, stepCoaching } from '@/lib/settings'
@@ -99,7 +101,14 @@ watch(
 )
 
 // The session's step, in large type, while a run of a session with steps is going (#101)
-const { progress: steps, nextStep, timeline: stepTimeline } = useSessionSteps()
+const {
+  progress: steps,
+  nextStep,
+  timeline: stepTimeline,
+  bonus,
+  changeBonus,
+  startBonus,
+} = useSessionSteps()
 useStepCues(
   stepTimeline,
   computed(() => stepCoaching.value !== 'off'),
@@ -173,6 +182,20 @@ watch(canSkip, (on) => {
 function onNextStep() {
   nextStep()
   confirmingNext.value = false
+}
+
+// Bonus rounds (#285): one button opens the panel, so a stray tap changes nothing
+const bonusOpen = ref(false)
+watch(
+  () => bonus.value === null,
+  (none) => {
+    if (none) bonusOpen.value = false
+  },
+)
+useBackInterceptor(bonusOpen, () => (bonusOpen.value = false))
+function onStartBonus(rounds: number) {
+  startBonus(rounds)
+  bonusOpen.value = false
 }
 
 useKeepAwake(computed(() => status.value === 'running' || status.value === 'paused'))
@@ -336,6 +359,9 @@ onBeforeUnmount(endGps)
           Next step
         </button>
       </template>
+      <button v-if="bonus" class="btn btn--secondary step-panel__btn" @click="bonusOpen = true">
+        Bonus rounds<template v-if="bonus.waiting > 0">: {{ bonus.waiting }}</template>
+      </button>
     </section>
 
     <p v-else-if="status !== 'idle' && linked" class="session-line">
@@ -440,6 +466,16 @@ onBeforeUnmount(endGps)
       </template>
       <template v-else>The session ends; the run keeps recording until you stop it.</template>
     </ConfirmDialog>
+
+    <BonusPanel
+      v-if="bonusOpen && bonus"
+      :phase="bonus.phase"
+      :waiting="bonus.waiting"
+      :can-start="status === 'running'"
+      @change="changeBonus"
+      @start="onStartBonus"
+      @close="bonusOpen = false"
+    />
 
     <label v-if="status === 'idle' && isDev" class="dev">
       <input v-model="simulate" type="checkbox" /> Simulate GPS (dev only)

@@ -90,6 +90,19 @@ describe.each(implementations)('%s run steps', (_name, open) => {
     expect(await repo.loadRunSteps('r')).toEqual([done, runStep(1)])
   })
 
+  it('stores the bonus round of a step and how many were asked for (#285)', async () => {
+    const repo = await open()
+    await repo.createRun(run('r'))
+    expect(await repo.loadBonusRounds('r')).toBe(0)
+    await repo.saveBonusRounds('r', 3)
+    // Saving the run, as every pause does, leaves the number alone
+    await repo.updateRun(run('r', { elapsedMs: 5 }))
+    expect(await repo.loadBonusRounds('r')).toBe(3)
+    await repo.saveStepChange('r', null, [runStep(0), runStep(1, { bonus: 1 })])
+    expect(await repo.loadRunSteps('r')).toEqual([runStep(0), runStep(1, { bonus: 1 })])
+    expect((await repo.loadRunSteps('r'))[0]).not.toHaveProperty('bonus')
+  })
+
   it('has no steps for a free run, and deletes them with the run', async () => {
     const repo = await open()
     await repo.createRun(run('r'))

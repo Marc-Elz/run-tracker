@@ -666,6 +666,83 @@ describe('RunView', () => {
       expect(button(wrapper, 'Pause')).toBeDefined()
     })
 
+    describe('bonus rounds (#285)', () => {
+      const session = () => [
+        step({ kind: 'repeat', repetitions: 2, span: 2 }),
+        timed('run', 60),
+        timed('walk', 40),
+        timed('cooldown', 200),
+      ]
+      const bonusButton = (w: ReturnType<typeof mount>) =>
+        panel(w)
+          .findAll('button')
+          .find((b) => b.text().startsWith('Bonus rounds'))
+      const tap = async (w: ReturnType<typeof mount>, label: string) => {
+        await w.find(`[aria-label="${label}"]`).trigger('click')
+        await flushPromises()
+      }
+
+      it('adds rounds in advance and takes them back', async () => {
+        const wrapper = await runSession(session())
+        await bonusButton(wrapper)!.trigger('click')
+        expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+        expect(panel(wrapper).text()).toContain('1 / 5')
+        await tap(wrapper, 'One more')
+        await tap(wrapper, 'One more')
+        expect(bonusButton(wrapper)!.text()).toBe('Bonus rounds: 2')
+        expect(panel(wrapper).text()).toContain('1 / 9')
+        await tap(wrapper, 'One less')
+        await button(wrapper, 'Done')!.trigger('click')
+        expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+        await at(210)
+        expect(panel(wrapper).text()).toContain('Run · bonus 1')
+        expect(bonusButton(wrapper)!.text()).toBe('Bonus rounds')
+      })
+
+      it('goes on with the cool-down until Start', async () => {
+        const wrapper = await runSession(session())
+        await at(230)
+        expect(panel(wrapper).text()).toContain('Cool-down')
+        await bonusButton(wrapper)!.trigger('click')
+        await tap(wrapper, 'One more')
+        expect(panel(wrapper).text()).toContain('Cool-down')
+        await button(wrapper, 'Start bonus round')!.trigger('click')
+        await flushPromises()
+        expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+        expect(panel(wrapper).text()).toContain('Run · bonus 1')
+        expect(bonusButton(wrapper)!.text()).toBe('Bonus rounds: 1')
+      })
+
+      it('gets the rounds back after the app was killed, also those not started', async () => {
+        const repo = createMemoryRunRepository()
+        useRunStore().useRepository(repo)
+        const wrapper = await runSession(session())
+        await bonusButton(wrapper)!.trigger('click')
+        for (let i = 0; i < 3; i++) await tap(wrapper, 'One more')
+        await at(210) // in bonus round 1
+        const sessionId = useRunStore().sessionId
+        const training = useTrainingStore()
+        wrapper.unmount()
+
+        const again = useRunStore()
+        again.reset()
+        expect(again.bonusRounds).toBe(0)
+        await again.recover()
+        expect(again).toMatchObject({ sessionId, bonusRounds: 3 })
+        expect(training).toBe(useTrainingStore())
+        const reopened = mount(RunView)
+        await flushPromises()
+        expect(panel(reopened).text()).toContain('Run · bonus 1')
+        expect(panel(reopened).text()).toContain('5 / 11')
+        expect(bonusButton(reopened)!.text()).toBe('Bonus rounds: 2')
+      })
+
+      it('has no button without a repeat', async () => {
+        const wrapper = await runSession([timed('run', 60)])
+        expect(bonusButton(wrapper)).toBeUndefined()
+      })
+    })
+
     it('shows the target pace on a step that has one (#103)', async () => {
       const wrapper = await runSession([
         step({ kind: 'run', targetKind: 'duration', targetValue: 60, paceMin: 330, paceMax: 360 }),

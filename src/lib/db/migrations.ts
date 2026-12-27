@@ -220,6 +220,12 @@ UPDATE training_programs SET color_family = (SELECT COUNT(*) FROM training_progr
   longest_ms INTEGER NOT NULL
 );
 `,
+  // Bonus rounds of a session run (#285). On a step: the number of its bonus round, NULL for a
+  // scheduled step. On the run: how many were asked for, so the ones not started yet are still
+  // there after the app was killed. Plain added columns: existing runs have no bonus rounds.
+  `ALTER TABLE run_steps ADD COLUMN bonus INTEGER;
+ALTER TABLE runs ADD COLUMN bonus_rounds INTEGER NOT NULL DEFAULT 0;
+`,
 ]
 
 export async function schemaVersion(db: SqlDb): Promise<number> {

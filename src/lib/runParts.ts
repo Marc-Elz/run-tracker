@@ -68,9 +68,19 @@ export interface PartRange {
   to: PartBound | null
 }
 
+/** From the start of one step to the end of another, or of the same one */
+const partRange = (first: RunStep, last: RunStep): PartRange => ({
+  from: { elapsedMs: first.startedElapsedMs, distanceM: first.startedDistanceM },
+  to:
+    last.endedElapsedMs === null || last.endedDistanceM === null
+      ? null
+      : { elapsedMs: last.endedElapsedMs, distanceM: last.endedDistanceM },
+})
+
 /**
  * The session and main work of a run from its recorded steps; null for a part it does not have.
- * Main work leaves out the warm-up steps at the start and the cool-down steps at the end, so it
+ * Main work is the scheduled work: it leaves out the warm-up steps at the start, the cool-down
+ * steps at the end and the bonus rounds before them (#285), which are part of the session. It
  * is missing when the session was stopped before any other step.
  */
 export function partRanges(steps: readonly RunStep[]): {
@@ -81,21 +91,15 @@ export function partRanges(steps: readonly RunStep[]): {
   const first = sorted[0]
   const last = sorted[sorted.length - 1]
   if (!first || !last) return { session: null, main: null }
-  const start = (s: RunStep): PartBound => ({
-    elapsedMs: s.startedElapsedMs,
-    distanceM: s.startedDistanceM,
-  })
-  const end = (s: RunStep): PartBound | null =>
-    s.endedElapsedMs === null || s.endedDistanceM === null
-      ? null
-      : { elapsedMs: s.endedElapsedMs, distanceM: s.endedDistanceM }
-
-  const session = { from: start(first), to: end(last) }
+  const session = partRange(first, last)
   const i = sorted.findIndex((s) => s.kind !== 'warmup')
-  const j = lastIndex(sorted, (s) => s.kind !== 'cooldown')
-  const main = i === -1 || j < i ? null : { from: start(sorted[i]!), to: end(sorted[j]!) }
+  const j = lastIndex(sorted, isScheduledWork)
+  const main = i === -1 || j < i ? null : partRange(sorted[i]!, sorted[j]!)
   return { session, main }
 }
+
+/** Neither cool-down nor bonus round (#285); the last such step ends the main work */
+const isScheduledWork = (s: RunStep) => s.kind !== 'cooldown' && !s.bonus
 
 /** A raw fix in the segments: segment index and index within it */
 interface Loc {
@@ -178,6 +182,8 @@ export interface Stretch {
   kind: StretchKind
   /** Position of its step, the same as the step's mark on the pace chart; null outside the steps */
   step: number | null
+  /** Part of a bonus round (#285): in the session, not in the main work */
+  bonus: boolean
   lines: LngLat[][]
 }
 
@@ -235,24 +241,25 @@ export function buildRunParts(
 
   // Neighbouring stretches share their boundary fix, so the coloured line has no gaps
   const sorted = [...steps].sort((a, b) => a.position - b.position)
-  const starts = sorted.map((s): Loc =>
-    locate(anchors, { elapsedMs: s.startedElapsedMs, distanceM: s.startedDistanceM })!,
-  )
   const firstMain = sorted.findIndex((s) => s.kind !== 'warmup')
-  const lastMain = lastIndex(sorted, (s) => s.kind !== 'cooldown')
+  const lastMain = lastIndex(sorted, isScheduledWork)
   const kindOf = (step: RunStep, i: number): StretchKind => {
-    if (firstMain === -1 || i < firstMain || i > lastMain) return 'edge'
+    if (!step.bonus && (firstMain === -1 || i < firstMain || i > lastMain)) return 'edge'
     return step.kind === 'run' ? 'run' : 'walk'
   }
-  const pieces: [Omit<Stretch, 'lines'>, Loc, Loc][] = [
-    [{ kind: 'rest', step: null }, runStart, session.from],
-    ...sorted.map((step, i): [Omit<Stretch, 'lines'>, Loc, Loc] => [
-      { kind: kindOf(step, i), step: step.position },
-      starts[i]!,
-      starts[i + 1] ?? session.to,
-    ]),
-    [{ kind: 'rest', step: null }, session.to, runEnd],
-  ]
+  type Piece = [Omit<Stretch, 'lines'>, Loc, Loc]
+  const rest = { kind: 'rest', step: null, bonus: false } as const
+  const pieces: Piece[] = []
+  let reached: Loc = runStart
+  sorted.forEach((step, i) => {
+    const { from, to } = resolve(partRange(step, step))
+    // Before the session, and between a done session and a bonus round; elsewhere it is empty
+    pieces.push([rest, reached, from])
+    const stretch = { kind: kindOf(step, i), step: step.position, bonus: Boolean(step.bonus) }
+    pieces.push([stretch, from, to])
+    reached = to
+  })
+  pieces.push([rest, reached, runEnd])
   const stretches: Stretch[] = []
   for (const [stretch, a, b] of pieces) {
     const lines = slice(segments, a, b)
@@ -292,10 +299,13 @@ export function partHasRoute(part: RunPart): boolean {
 /**
  * How a stretch shows while a part is picked: faint when it lies outside the part. The parts are
  * nested (full ⊃ session ⊃ main) and a stretch's kind tells its innermost part, so a stretch is
- * outside when its kind ranks below the picked part.
+ * outside when it ranks below the picked part. A bonus round is in the session only (#285).
  */
-export function isDimmed(kind: StretchKind, picked: RunPartKind): boolean {
+export function isDimmed(
+  { kind, bonus }: Pick<Stretch, 'kind' | 'bonus'>,
+  picked: RunPartKind,
+): boolean {
   const stretchRank: Record<StretchKind, number> = { rest: 0, edge: 1, walk: 2, run: 2 }
   const partRank: Record<RunPartKind, number> = { full: 0, session: 1, main: 2 }
-  return stretchRank[kind] < partRank[picked]
+  return (bonus ? 1 : stretchRank[kind]) < partRank[picked]
 }
