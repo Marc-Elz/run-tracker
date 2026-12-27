@@ -79,17 +79,28 @@ function spokenPace(step: TimelineStep): string {
   return `pace ${spokenDuration((paceMin ?? paceMax)!)} per kilometre`
 }
 
-/** "Run, 1 minute, pace 5 minutes per kilometre"; "Last one. Walk, 2 minutes" at the start of the final round */
+/** A repeat of fewer rounds gets no halfway cue: "Last one" would follow almost at once */
+const MIN_HALFWAY_ROUNDS = 4
+
+/** What is said before the step that starts a round: the middle one (#284) and the final one */
+function roundText(step: TimelineStep, previous: TimelineStep | null): string {
+  const { repetition: round, repetitions: rounds } = step
+  if (round === null || rounds === null || previous?.repetition === round) return ''
+  if (rounds > 1 && round === rounds) return 'Last one. '
+  // Round 4 of 6, and the middle one of an odd number: round 3 of 5
+  const middle = Math.floor(rounds / 2) + 1
+  return rounds >= MIN_HALFWAY_ROUNDS && round === middle
+    ? `Halfway. Round ${round} of ${rounds}. `
+    : ''
+}
+
+/**
+ * "Run, 1 minute, pace 5 minutes per kilometre", after "Halfway. Round 4 of 6." or "Last one." at
+ * the start of such a round
+ */
 export function announceText(step: TimelineStep, previous: TimelineStep | null): string {
   const parts = [STEP_KIND_LABELS[step.kind], spokenTarget(step), spokenPace(step)].filter(Boolean)
-  const text = parts.join(', ')
-  const finalRoundStart =
-    step.repetition !== null &&
-    step.repetitions !== null &&
-    step.repetitions > 1 &&
-    step.repetition === step.repetitions &&
-    previous?.repetition !== step.repetition
-  return finalRoundStart ? `Last one. ${text}` : text
+  return roundText(step, previous) + parts.join(', ')
 }
 
 /** "Run in 10 seconds" / "Walk in 50 metres": what is coming, said just before it */

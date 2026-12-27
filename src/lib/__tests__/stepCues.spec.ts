@@ -97,6 +97,39 @@ describe('announceText', () => {
     const timeline = tl([repeat(1, 1), timed('run', 60)])
     expect(announceText(timeline[0]!, null)).toBe('Run, 1 minute')
   })
+
+  describe('halfway through a repeat (#284)', () => {
+    const lines = (rounds: number) => {
+      const timeline = tl([repeat(rounds, 2), timed('run', 60), timed('walk', 60)])
+      return timeline.map((s, i) => announceText(s, timeline[i - 1] ?? null))
+    }
+    const halfway = (rounds: number) => lines(rounds).filter((l) => l.startsWith('Halfway'))
+
+    it('says it with the count, once, at the start of the middle round', () => {
+      expect(halfway(6)).toEqual(['Halfway. Round 4 of 6. Run, 1 minute'])
+      expect(lines(6)[6]).toBe('Halfway. Round 4 of 6. Run, 1 minute')
+    })
+
+    it('takes the middle round of an odd number', () => {
+      expect(halfway(5)).toEqual(['Halfway. Round 3 of 5. Run, 1 minute'])
+    })
+
+    it('leaves it out under four rounds, and keeps "Last one"', () => {
+      expect(halfway(3)).toEqual([])
+      expect(halfway(4)).toEqual(['Halfway. Round 3 of 4. Run, 1 minute'])
+      for (const rounds of [3, 4, 5, 6]) {
+        expect(lines(rounds).filter((l) => l.startsWith('Last one'))).toHaveLength(1)
+      }
+    })
+
+    it('is not said again when the run is recovered or resumed in that round', () => {
+      const timeline = tl([repeat(4, 2), timed('run', 60), timed('walk', 60)])
+      const ticks = Array.from({ length: 30 }, (_, i) => at(i * 10_000 + 1000))
+      expect(spoken(timeline, ticks).filter((l) => l.startsWith('Halfway'))).toHaveLength(1)
+      const steps = applyChange([], advanceSteps(timeline, [], at(245_000))!)
+      expect(spoken(timeline, [at(250_000), at(260_000)], steps)).toEqual([])
+    })
+  })
 })
 
 describe('warningDue', () => {
