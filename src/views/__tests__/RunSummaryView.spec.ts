@@ -31,11 +31,14 @@ vi.mock('@/lib/shareRun', () => share)
 
 // MapLibre needs WebGL, which jsdom does not have; the map has its own checks in the browser
 const RouteMap = {
-  props: ['route', 'pauses', 'selected', 'lostSpot', 'stretches', 'part'],
-  emits: ['select-pause'],
+  props: ['route', 'pauses', 'selected', 'lostSpot', 'stretches', 'part', 'step'],
+  emits: ['select-pause', 'select-step'],
   template: `<div>
-    <div class="map-stub" :data-pauses="(pauses ?? []).length" :data-selected="selected" :data-lost="lostSpot ? lostSpot.join(',') : ''" :data-part="part" :data-stretches="(stretches ?? []).map((s) => s.kind).join(',')">{{ route.lines.length }}</div>
+    <div class="map-stub" :data-pauses="(pauses ?? []).length" :data-selected="selected" :data-lost="lostSpot ? lostSpot.join(',') : ''" :data-part="part" :data-step="step" :data-stretches="(stretches ?? []).map((s) => s.kind).join(',')">{{ route.lines.length }}</div>
     <button class="dot-stub" @click="$emit('select-pause', 1)">dot</button>
+    <button class="run-stub" @click="$emit('select-step', 1)">run</button>
+    <button class="cooldown-stub" @click="$emit('select-step', 2)">cool-down</button>
+    <button class="beside-stub" @click="$emit('select-step', null)">beside</button>
   </div>`,
 }
 
@@ -476,8 +479,8 @@ describe('RunSummaryView', () => {
           .map((b) => b.text()),
       ).toEqual(['Full', 'Session', 'Main work'])
       expect(picker(wrapper).find('[aria-pressed="true"]').text()).toBe('Full')
-      expect(wrapper.find('.map-stub').attributes('data-stretches')).toBe('edge,main,edge,rest')
-      expect(wrapper.find('.legend').text()).toBe('Warm-up/cool-downMain workRest')
+      expect(wrapper.find('.map-stub').attributes('data-stretches')).toBe('edge,run,edge,rest')
+      expect(wrapper.find('.legend').text()).toBe('Warm-up/cool-downRunRest')
       expect(wrapper.text()).toContain('01:58') // the full record's time
     })
 
@@ -521,6 +524,28 @@ describe('RunSummaryView', () => {
       expect(chart.findAll('.chart .mark')).toHaveLength(3)
       await pick(wrapper, 'Main work')
       expect(chart.findAll('.chart .mark')).toHaveLength(3)
+    })
+
+    it('shares the picked step between the map and the pace chart (#282)', async () => {
+      const wrapper = await openSession()
+      const step = () => wrapper.find('.map-stub').attributes('data-step')
+      const charted = () => wrapper.find('.pace__picked').text()
+      expect(step()).toBeUndefined()
+
+      await wrapper.find('.run-stub').trigger('click')
+      expect(step()).toBe('1')
+      expect(charted()).toContain('Run')
+      await wrapper.find('.cooldown-stub').trigger('click')
+      expect(step()).toBe('2')
+      expect(charted()).toContain('Cool-down')
+      await wrapper.find('.cooldown-stub').trigger('click') // again: let go
+      expect(step()).toBeUndefined()
+
+      await wrapper.find('.chart').trigger('click', { clientX: 40 })
+      expect(step()).toBe('0')
+      expect(charted()).toContain('Warm-up')
+      await wrapper.find('.beside-stub').trigger('click')
+      expect(step()).toBeUndefined()
     })
 
     it('shows no picker or legend for a run without steps', async () => {

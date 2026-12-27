@@ -80,6 +80,18 @@ describe('PaceChart (#67)', () => {
     expect(picked()).toContain('Run 3')
   })
 
+  it('follows a step picked on the map, among all steps when it is no run step (#282)', async () => {
+    const { wrapper, button, picked } = show(session)
+    await wrapper.setProps({ modelValue: 1 })
+    expect(picked()).toContain('Run 1')
+    expect(button('Run steps').attributes('aria-pressed')).toBe('true')
+    await wrapper.setProps({ modelValue: 0 })
+    expect(button('All steps').attributes('aria-pressed')).toBe('true')
+    expect(picked()).toContain('Warm-up')
+    await button('Run steps').trigger('click')
+    expect(wrapper.emitted('update:modelValue')).toEqual([[null]])
+  })
+
   it('leaves a gap for a step without a pace', async () => {
     const { wrapper, tap, picked } = show({
       ...session,

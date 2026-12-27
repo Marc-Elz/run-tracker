@@ -117,8 +117,13 @@ describe('buildRunParts', () => {
       expect(session.distanceM).toBeCloseTo(p(50).distanceM, 6)
     })
 
-    it('colours the route by innermost part, without gaps between the stretches', () => {
-      expect(result.stretches.map((s) => s.kind)).toEqual(['edge', 'main', 'edge', 'rest'])
+    it('splits the route by step, without gaps between the stretches', () => {
+      expect(result.stretches.map((s) => [s.kind, s.step])).toEqual([
+        ['edge', 0],
+        ['run', 1],
+        ['edge', 2],
+        ['rest', null],
+      ])
       const [warmup, main] = result.stretches
       expect(last(warmup!.lines[0]!)).toEqual(main!.lines[0]![0])
     })
@@ -132,7 +137,43 @@ describe('buildRunParts', () => {
       step(1, 'walk', p(30), p(50)),
     ])
     expect(kinds(result)).toEqual(['full', 'session'])
-    expect(result.stretches.map((s) => s.kind)).toEqual(['main', 'rest'])
+    expect(result.stretches.map((s) => s.kind)).toEqual(['run', 'walk', 'rest'])
+  })
+
+  it('tells running from walking inside the main work, whatever the other steps are (#282)', () => {
+    const segments = [fixes(0, 59)]
+    const p = (i: number) => at(segments, 0, i, i * 2000)
+    const order = ['warmup', 'run', 'recovery', 'run', 'warmup', 'walk', 'run', 'cooldown'] as const
+    // Given out of order: the position decides
+    const steps = order.map((kind, i) => step(i, kind, p(i * 7), p((i + 1) * 7))).reverse()
+    const { stretches } = buildRunParts(run, segments, steps)
+    expect(stretches.map((s) => s.kind)).toEqual([
+      'edge',
+      'run',
+      'walk',
+      'run',
+      'walk',
+      'walk',
+      'run',
+      'edge',
+      'rest',
+    ])
+    expect(stretches.map((s) => s.step)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, null])
+    stretches.slice(1).forEach((s, i) => {
+      expect(s.lines[0]![0]).toEqual(last(last(stretches[i]!.lines)))
+    })
+  })
+
+  it('keeps a pause inside a step a gap in its line (#282)', () => {
+    const segments = [fixes(0, 20), fixes(30, 60)]
+    const { stretches } = buildRunParts({ startedAt: 0, elapsedMs: 100_000 }, segments, [
+      step(0, 'run', at(segments, 0, 0, 0), at(segments, 1, 10, 60_000)),
+      step(1, 'walk', at(segments, 1, 10, 60_000), null),
+    ])
+    expect(stretches.map((s) => [s.kind, s.lines.length])).toEqual([
+      ['run', 2],
+      ['walk', 1],
+    ])
   })
 
   it('drops the session when it is the whole record (stopped mid-session)', () => {
@@ -204,6 +245,7 @@ describe('isDimmed', () => {
     expect(isDimmed('rest', 'session')).toBe(true)
     expect(isDimmed('edge', 'session')).toBe(false)
     expect(isDimmed('edge', 'main')).toBe(true)
-    expect(isDimmed('main', 'main')).toBe(false)
+    expect(isDimmed('run', 'main')).toBe(false)
+    expect(isDimmed('walk', 'main')).toBe(false)
   })
 })

@@ -93,6 +93,8 @@ const pace = ref<PaceChartData | null>(null)
 // Auto-pauses (#154): the list, their total, and the one shown on the map
 const pauses = ref<{ rows: PauseRow[]; totalMs: number }>({ rows: [], totalMs: 0 })
 const selectedPause = ref<number | null>(null)
+// The step shown on the map and in the pace chart (#282), by its position
+const selectedStep = ref<number | null>(null)
 const mapBox = ref<HTMLElement | null>(null)
 
 /** Show a pause (tap again to let go); bring the map into view when the list is further down */
@@ -100,6 +102,11 @@ function selectPause(position: number) {
   selectedPause.value = selectedPause.value === position ? null : position
   if (selectedPause.value !== null)
     mapBox.value?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' })
+}
+
+/** A tap on the map: show a step, or let go with a second tap or one beside the route */
+function selectStep(step: number | null) {
+  selectedStep.value = selectedStep.value === step ? null : step
 }
 
 const exporting = ref(false)
@@ -148,6 +155,7 @@ async function loadRun() {
     })
     pauses.value = pauseList(storedPauses)
     selectedPause.value = null
+    selectedStep.value = null
     record.value = found
     points.value = stored
     summary.value = buildRunSummary(found, stored)
@@ -399,7 +407,9 @@ onMounted(loadRun)
           :lost-spot="gap?.spot ?? null"
           :stretches="runParts.stretches"
           :part="picked"
+          :step="selectedStep"
           @select-pause="selectPause"
+          @select-step="selectStep"
         />
       </div>
       <ul v-if="legend.length > 0" class="legend" aria-label="Map colours">
@@ -447,7 +457,9 @@ onMounted(loadRun)
         @linked="record.sessionId = $event"
       />
 
-      <PaceChart v-if="pace" :chart="pace" />
+      <!-- Only steps are on the map too; a chart per km keeps its own pick -->
+      <PaceChart v-if="pace?.per === 'step'" v-model="selectedStep" :chart="pace" />
+      <PaceChart v-else-if="pace" :chart="pace" />
 
       <section v-if="splits.length > 0" class="splits" aria-label="Splits">
         <h2 class="splits__heading">Splits</h2>

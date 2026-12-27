@@ -1,6 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl'
+import type {
+  ExpressionSpecification,
+  FilterSpecification,
+  GeoJSONSource,
+  Map as MapLibreMap,
+  PointLike,
+} from 'maplibre-gl'
 import { mapStyleUrl } from '@/lib/mapStyle'
 import { BLANK_STYLE, loadMapLibre } from '@/lib/mapSetup'
 import type { LngLat, RunSummary } from '@/lib/runSummary'
@@ -15,12 +21,18 @@ const props = defineProps<{
   selected?: number | null
   /** Where recording stopped because the app was killed (#81), null when nothing was lost */
   lostSpot?: LngLat | null
-  /** The route split by part of a session run (#152), each in its own colour; none for a free run */
+  /** The route split by step of a session run (#152, #282), coloured by kind; none for a free run */
   stretches?: Stretch[]
+  /** The step picked, on the map or in the pace chart: drawn wider, with a white edge, on top */
+  step?: number | null
   /** The part picked: stretches outside it are drawn faint */
   part?: RunPartKind
 }>()
-const emit = defineEmits<{ 'select-pause': [position: number] }>()
+const emit = defineEmits<{
+  'select-pause': [position: number]
+  /** A tap on a step's stretch; null for a tap beside them */
+  'select-step': [step: number | null]
+}>()
 
 const el = ref<HTMLDivElement | null>(null)
 const styleUrl = mapStyleUrl()
@@ -58,12 +70,13 @@ function routeData() {
 function lineData() {
   const stretches: Stretch[] = props.stretches?.length
     ? props.stretches
-    : [{ kind: 'main', lines: props.route.lines }]
+    : [{ kind: 'run', step: null, lines: props.route.lines }]
   return stretches.flatMap((stretch) =>
     stretch.lines.map((coordinates) => ({
       type: 'Feature' as const,
       properties: {
         kind: stretch.kind,
+        step: stretch.step,
         dim: isDimmed(stretch.kind, props.part ?? 'full'),
       },
       geometry: { type: 'LineString' as const, coordinates },
@@ -103,29 +116,71 @@ function lostData() {
   }
 }
 
+/** Only the picked step's lines; none has -1 */
+const pickedFilter = (): FilterSpecification => ['==', ['get', 'step'], props.step ?? -1]
+
+/** How far beside the thin line a tap still counts, in px */
+const TAP_REACH = 14
+
+/** The step at a tap: right on its line, else the nearest reach that touches one */
+function stepAt(target: MapLibreMap, { x, y }: { x: number; y: number }): number | null {
+  if (!target.getLayer('route-line')) return null
+  for (const reach of [2, TAP_REACH / 2, TAP_REACH]) {
+    const box: [PointLike, PointLike] = [
+      [x - reach, y - reach],
+      [x + reach, y + reach],
+    ]
+    for (const hit of target.queryRenderedFeatures(box, { layers: ['route-line'] })) {
+      if (typeof hit.properties.step === 'number') return hit.properties.step
+    }
+  }
+  return null
+}
+
 function drawRoute() {
   if (!map || !map.isStyleLoaded() || map.getSource('route')) return
   const { line, ends } = routeData()
   map.addSource('route', { type: 'geojson', data: line })
   map.addSource('route-ends', { type: 'geojson', data: ends })
+  const layout = { 'line-cap': 'round', 'line-join': 'round' } as const
+  const color: ExpressionSpecification = [
+    'match',
+    ['get', 'kind'],
+    'walk',
+    STRETCH_COLORS.walk,
+    'edge',
+    STRETCH_COLORS.edge,
+    'rest',
+    STRETCH_COLORS.rest,
+    STRETCH_COLORS.run,
+  ]
   map.addLayer({
     id: 'route-line',
     type: 'line',
     source: 'route',
-    layout: { 'line-cap': 'round', 'line-join': 'round' },
+    layout,
     paint: {
-      'line-color': [
-        'match',
-        ['get', 'kind'],
-        'edge',
-        STRETCH_COLORS.edge,
-        'rest',
-        STRETCH_COLORS.rest,
-        STRETCH_COLORS.main,
-      ],
+      'line-color': color,
       'line-opacity': ['case', ['get', 'dim'], 0.3, 1],
       'line-width': 5,
     },
+  })
+  // The picked step (#282), over the rest: the same streets are often run more than once
+  map.addLayer({
+    id: 'route-picked-edge',
+    type: 'line',
+    source: 'route',
+    filter: pickedFilter(),
+    layout,
+    paint: { 'line-color': '#ffffff', 'line-width': 12 },
+  })
+  map.addLayer({
+    id: 'route-picked',
+    type: 'line',
+    source: 'route',
+    filter: pickedFilter(),
+    layout,
+    paint: { 'line-color': color, 'line-width': 7 },
   })
   // Auto-pauses (#154): orange, so they stand out on the amber line; larger when selected
   map.addSource('route-pauses', { type: 'geojson', data: pauseData() })
@@ -187,9 +242,13 @@ onMounted(async () => {
 
   instance.on('load', drawRoute)
   instance.on('styledata', drawRoute)
-  instance.on('click', 'route-pauses', (e) => {
-    const position = e.features?.[0]?.properties?.position
-    if (typeof position === 'number') emit('select-pause', position)
+  // One handler, so a tap on a pause dot doesn't also pick the step under it
+  instance.on('click', (e) => {
+    const [dot] = instance.getLayer('route-pauses')
+      ? instance.queryRenderedFeatures(e.point, { layers: ['route-pauses'] })
+      : []
+    if (typeof dot?.properties.position === 'number') emit('select-pause', dot.properties.position)
+    else emit('select-step', stepAt(instance, e.point))
   })
   instance.on('mouseenter', 'route-pauses', () => (instance.getCanvas().style.cursor = 'pointer'))
   instance.on('mouseleave', 'route-pauses', () => (instance.getCanvas().style.cursor = ''))
@@ -214,6 +273,16 @@ watch(
     source?.setData(pauseData())
     const spot = props.pauses?.find((p) => p.position === props.selected)?.spot
     if (spot) map.easeTo({ center: spot, duration: 400 })
+  },
+)
+
+// Another step picked (#282): only the highlight changes; the view does not move
+watch(
+  () => props.step,
+  () => {
+    for (const id of ['route-picked-edge', 'route-picked']) {
+      if (map?.getLayer(id)) map.setFilter(id, pickedFilter())
+    }
   },
 )
 
