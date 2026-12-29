@@ -19,7 +19,7 @@ For each thing found while working on a PR that changes the code (from my manual
 Never leave a finding unfixed and unfiled. If the plan changed, add a one-line deviation to the plan comment on the issue. Skip small tweaks and wording changes. Lasting decisions still go to `context.md` (see Decisions); no separate decisions or implementation file. `context.md` holds no progress status (what is done or next): that lives in milestones and issues.
 
 ## Checkboxes
-When I report a device result or a PR is merged, update the issue's boxes, its plan comment and the PR text in the same turn. Tick only what was actually verified (a unit test, Playwright or a device run, say which), and leave a short "To call this done" note on the issue for anything still open.
+When I report a device result or a PR is merged, update the issue's boxes and the PR's Testing lines in the same turn. Acceptance criteria and their boxes live only in the issue; the plan and the PR point to them. Tick only what was actually verified (a unit test, Playwright or a device run, say which), and leave a short "To call this done" note on the issue for anything still open.
 
 ## Labels
 - Type: `feature`, `task`, `bug`. Areas: `tracking` (GPS recording, run data, history), `training` (programs, sessions, steps, exercise plans), `audio` (spoken cues, voices, music ducking), `strava`, `maps`, `infra`, more than one when an issue spans them. `usability` marks a change that makes the app easier to use, next to its area.
@@ -29,4 +29,4 @@ When I report a device result or a PR is merged, update the issue's boxes, its p
 - An issue stays open only for work still to do: move deferred pieces to the issue that will really do them instead of leaving the original open.
 
 ## Decisions
-Record decisions as they happen. When a choice with lasting effect is made (a library, a data format, a trade-off between options), in the same turn: add **Decision / Why / Alternatives rejected** as a comment on the `decision` issue and close it (use the Decision template; open one if none exists and the choice affects more than one issue), then add one line with the issue number to `context.md` under Decisions. Small choices local to one issue go in that plan's "Decisions" line instead.
+Record decisions as they happen. When a choice with lasting effect is made (a library, a data format, a trade-off between options), in the same turn: add **Decision / Why / Alternatives rejected** as a comment on the `decision` issue and close it (use the Decision template; open one if none exists and the choice affects more than one issue), then add one line with the issue number to `context.md` under Decisions. Small choices local to one issue go in that plan instead ("Check these" or "Small decisions").

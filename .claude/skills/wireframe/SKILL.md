@@ -38,7 +38,8 @@ action sits, what the empty state shows.
 
 ## 4. Write the spec
 
-For each screen:
+Draw only screens and states that are new or change; name the unchanged ones in one line. Don't
+repeat behaviour, reasons or edge cases from the plan. For each screen:
 
 ```markdown
 ### <Screen name> (<route or entry point>)
@@ -48,7 +49,7 @@ For each screen:
 States: default / empty / loading / error / <feature-specific, e.g. paused, GPS lost>
 Components: <reused: Name (path)> · <new: Name, one-line purpose>
 Interactions:
-- <trigger> → <result> (<which plan acceptance criterion this serves>)
+- <trigger> → <result> (<which acceptance criterion this serves>)
 ```
 
 Then one short **Open questions** list, if any. Keep it to what someone building or checking the
@@ -57,7 +58,8 @@ screen needs. Store it where Skill settings says.
 ## 5. Self-check before handing over
 
 - Every acceptance criterion that a user can see maps to a screen or interaction.
-- Every screen has its empty, loading and error states, or says why one can't happen.
+- Every new or changed screen covers its empty, loading and error states: drawn, or one line saying
+  it is unchanged or can't happen.
 - The UI target's conditions are met (e.g. touch target size, glanceability, dark mode).
 - Reused components exist (grep them).
 
