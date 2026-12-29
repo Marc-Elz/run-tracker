@@ -2,9 +2,10 @@
 name: plan-feature
 description: >
   Plan a non-trivial feature before coding: read the issue and the code, ask a few focused
-  questions with a recommended answer each, then write a short plan (goal, approach, acceptance
-  criteria, scope, risks). Use for "plan this", "let's plan #N", "how should we build X", or before
-  starting an issue that spans several files or needs a design choice.
+  questions with a recommended answer each, then put the acceptance criteria in the issue and write
+  a short plan (goal, decisions, risks, scope, approach). Use for "plan this", "let's plan #N",
+  "how should we build X", or before starting an issue that spans several files or needs a design
+  choice.
 argument-hint: "[issue number or short description]"
 ---
 
@@ -55,14 +56,17 @@ questions. Don't show this checklist to the user.
 
 ## 5. Write the plan
 
-First put the agreed acceptance criteria in the issue text, replacing its draft list, each as
-`- [ ] <observable behaviour> (verify: unit test / browser / on device)`. They live only there.
+First put the acceptance criteria in the issue text, replacing its draft list, each as
+`- [ ] <observable behaviour> (verify: unit test / browser / on device)`. They live only there. Keep
+ticked items and the rest of the issue text as they are.
 
 Then write the plan with the template below and store it where Skill settings says (e.g. a comment
-on the issue). The part above the fold is what the user reviews: about 150 words, no file names
-unless the choice is about one. Say each thing once; don't repeat a criterion or a decision in
+on the issue). The part above the fold is what the user reviews: about 150 words, up to 250 for a
+large plan, no file names unless the choice is about one. Never move a risk or a decision the user
+must confirm into the details to fit. Say each thing once; don't repeat a criterion or a decision in
 another section. Leave out a details line that has nothing to say. Then show the user the link and
-a summary of at most 5 lines, not the whole plan again.
+a summary of at most 5 lines, not the whole plan again, plus every criterion that was added or
+changed since the issue's draft.
 
 ```markdown
 ## Plan: <title>
@@ -97,10 +101,12 @@ No hedges like "(or X)" or "TBD" on load-bearing lines: decide, or ask.
 ## 6. Review (large only)
 
 Spawn the `plan-reviewer` agent once, passing the plan text (or its location) and the issue
-number. Fold its findings into the plan sections; don't append review notes. If it still says
-NEEDS-REVISION after one re-run, put the open point to the user with a recommendation.
+number. Fold its findings into the plan sections, or into the issue for acceptance criteria;
+don't append review notes. If it still says NEEDS-REVISION after one re-run, put the open point to
+the user with a recommendation.
 
 ## Hand-off
 
-Stop after the plan is approved. If the plan has UI scope, suggest `wireframe` next; otherwise
-offer to start implementing on the issue's branch. Don't write code inside this skill.
+Stop after the plan and the criteria in the issue are approved. If the plan has UI scope,
+suggest `wireframe` next; otherwise offer to start implementing on the issue's branch. Don't write
+code inside this skill.
