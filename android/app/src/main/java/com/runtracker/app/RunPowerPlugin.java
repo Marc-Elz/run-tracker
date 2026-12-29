@@ -53,9 +53,28 @@ public class RunPowerPlugin extends Plugin {
     private static final long MOTION_EVERY_MS = 1000;
     /** Fewer samples than this in the window is no level (the sensor stalled) */
     private static final int MOTION_MIN_SAMPLES = 10;
+    /** Wait this long after a pause or stop, so the system's own hiding of the page doesn't win */
+    private static final long KEEP_ALIVE_DELAY_MS = 500;
+    /** Repeat while in the background; a page left hidden is frozen after 60 s (#222) */
+    private static final long KEEP_ALIVE_EVERY_MS = 15_000;
 
     private AudioFocusRequest focusRequest;
-    private boolean keepWebViewAlive = false;
+    /** Set on Capacitor's plugin thread, read on the main thread */
+    private volatile boolean keepWebViewAlive = false;
+    /** Between the activity's pause and resume; main thread only */
+    private boolean inBackground = false;
+    private final Handler keepAliveHandler = new Handler(Looper.getMainLooper());
+    private final Runnable keepAliveTask = new Runnable() {
+        @Override
+        public void run() {
+            if (!keepWebViewAlive) return;
+            WebView webView = getBridge().getWebView();
+            webView.onResume();
+            webView.resumeTimers();
+            webView.dispatchWindowVisibilityChanged(View.VISIBLE);
+            if (inBackground) keepAliveHandler.postDelayed(this, KEEP_ALIVE_EVERY_MS);
+        }
+    };
 
     private final Handler motionHandler = new Handler(Looper.getMainLooper());
     private boolean motionOn = false;
@@ -149,6 +168,7 @@ public class RunPowerPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         endMotion(); // already on the main thread
+        keepAliveHandler.removeCallbacks(keepAliveTask);
         super.handleOnDestroy();
     }
 
@@ -184,7 +204,9 @@ public class RunPowerPlugin extends Plugin {
     /**
      * While a run is on, keeps the WebView running with the screen off. Android otherwise freezes
      * the page's JavaScript about a minute after the screen goes off, which stalls the run timer,
-     * GPS fix handling and the spoken cues. The same workaround cordova-plugin-background-mode uses.
+     * GPS fix handling and the spoken cues. The same workaround cordova-plugin-background-mode uses,
+     * but repeated while in the background: Android may hide the page again without telling the
+     * activity, and once was then not enough (#222).
      */
     @PluginMethod
     public void setKeepWebViewAlive(PluginCall call) {
@@ -194,8 +216,16 @@ public class RunPowerPlugin extends Plugin {
     }
 
     @Override
+    protected void handleOnResume() {
+        super.handleOnResume();
+        inBackground = false;
+        keepAliveHandler.removeCallbacks(keepAliveTask);
+    }
+
+    @Override
     protected void handleOnPause() {
         super.handleOnPause();
+        inBackground = true;
         if (keepWebViewAlive) keepAlive();
     }
 
@@ -205,18 +235,10 @@ public class RunPowerPlugin extends Plugin {
         if (keepWebViewAlive) keepAlive();
     }
 
-    /** Runs after the activity has paused, so the system's own pause doesn't win. */
+    /** Starts (or restarts) the keep-alive; it repeats itself until the app is back in front. */
     private void keepAlive() {
-        new Handler(Looper.getMainLooper()).postDelayed(
-            () -> {
-                if (!keepWebViewAlive) return;
-                WebView webView = getBridge().getWebView();
-                webView.onResume();
-                webView.resumeTimers();
-                webView.dispatchWindowVisibilityChanged(View.VISIBLE);
-            },
-            500
-        );
+        keepAliveHandler.removeCallbacks(keepAliveTask);
+        keepAliveHandler.postDelayed(keepAliveTask, KEEP_ALIVE_DELAY_MS);
     }
 
     /**
