@@ -98,13 +98,15 @@ export function toRunStep(row: Row): RunStep {
     startedDistanceM: Number(row.started_distance_m),
     endedElapsedMs: optional(row.ended_elapsed_ms) ?? null,
     endedDistanceM: optional(row.ended_distance_m) ?? null,
+    // Set only on a step of a bonus round (#285)
+    ...(optional(row.bonus) === undefined ? {} : { bonus: Number(row.bonus) }),
   }
 }
 
 const insertStep = (runId: string, s: RunStep) => ({
   statement: `INSERT INTO run_steps (run_id, position, kind, target_kind, target_value, pace_min,
     pace_max, repetition, repetitions, started_elapsed_ms, started_distance_m, ended_elapsed_ms,
-    ended_distance_m) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ended_distance_m, bonus) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   values: [
     runId,
     s.position,
@@ -119,6 +121,7 @@ const insertStep = (runId: string, s: RunStep) => ({
     s.startedDistanceM,
     s.endedElapsedMs,
     s.endedDistanceM,
+    s.bonus ?? null,
   ],
 })
 
@@ -342,6 +345,13 @@ export function createSqliteRunRepository(db: SqlConnection): RunRepository {
         }
       }
       return found
+    },
+    async saveBonusRounds(runId, rounds) {
+      await db.run('UPDATE runs SET bonus_rounds = ? WHERE id = ?', [rounds, runId])
+    },
+    async loadBonusRounds(runId) {
+      const result = await db.query('SELECT bonus_rounds FROM runs WHERE id = ?', [runId])
+      return Number(result.values?.[0]?.bonus_rounds ?? 0)
     },
     async savePause(runId, pause) {
       const { statement, values } = upsertPause(runId, pause)

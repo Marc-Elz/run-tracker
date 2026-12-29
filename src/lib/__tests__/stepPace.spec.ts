@@ -73,6 +73,31 @@ describe('stepPaces', () => {
 })
 
 describe('paceChart', () => {
+  it('names bonus rounds apart from the scheduled ones (#285)', () => {
+    const chart = paceChart(
+      recorded(
+        ['run', 180, 500],
+        ['walk', 60, 100],
+        ['run', 180, 500],
+        ['walk', 60, 100],
+        ['run', 180, 500, { bonus: 1 }],
+        ['walk', 60, 100, { bonus: 1 }],
+      ),
+      end,
+      [],
+    )!
+    expect(chart.marks.map((m) => [m.name, m.label])).toEqual([
+      ['Run 1 of 2', '1'],
+      ['Run 2 of 2', '2'],
+      ['Bonus 1 · Run', 'B1'],
+    ])
+    expect(chart.allSteps!.map((m) => m.name).slice(3)).toEqual([
+      'Walk 2 of 2',
+      'Bonus 1 · Run',
+      'Bonus 1 · Walk',
+    ])
+  })
+
   it('opens on the numbered run steps, with all steps to switch to', () => {
     const chart = paceChart(
       recorded(

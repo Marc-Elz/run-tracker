@@ -191,6 +191,13 @@ describe('off plan (#134)', () => {
     expect(OFF_PLAN_SHARE).toBe(0.5)
   })
 
+  it('never counts a bonus round, walked or stopped early (#285)', () => {
+    const scheduled = [rest(0), onPace(1), rest(2), onPace(3), rest(4), onPace(5)]
+    const extra = [1, 2, 3].map((n) => ({ ...walked(5), position: 5 + n, bonus: n }))
+    expect(judgeRunSteps(plan, [...scheduled, ...extra])).toEqual(judgeRunSteps(plan, scheduled))
+    expect(judgeRunSteps(plan, [...scheduled, ...extra])?.offPlan).toBe(false)
+  })
+
   it('is on plan when the run steps were run, however slow the rest and the walk home', () => {
     // A slow warm-up, a walked cool-down of 20 minutes: none of it counts
     const steps = [rest(0, 600, 300), onPace(1), rest(2), onPace(3), rest(4), onPace(5)]

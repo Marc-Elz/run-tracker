@@ -42,7 +42,7 @@ export function stepPaces(steps: readonly RunStep[], run: StepTotals): StepPace[
 export interface PaceMark {
   /** Tells marks apart, also between the two views of a session run */
   id: number
-  /** "Run 5 of 6", "Warm-up", "Km 4" */
+  /** "Run 5 of 6", "Bonus 1 · Run", "Warm-up", "Km 4" */
   name: string
   /** Number under the chart, '' for none */
   label: string
@@ -72,18 +72,22 @@ const enough = (marks: readonly PaceMark[]) =>
 const shownPace = (pace: number | null) => (formatPace(pace) === '--:--' ? null : pace)
 
 function stepMarks(paces: readonly StepPace[]): PaceMark[] {
-  const count = (kind: string) => paces.filter((p) => p.step.kind === kind).length
+  const count = (kind: string) => paces.filter((p) => p.step.kind === kind && !p.step.bonus).length
   const seen = new Map<string, number>()
   return paces.map(({ step, paceSecPerKm: pace, tooSlow }) => {
-    const number = (seen.get(step.kind) ?? 0) + 1
-    seen.set(step.kind, number)
+    // A bonus round (#285) has its own number and doesn't count in "5 of 6"
+    const number = step.bonus ?? (seen.get(step.kind) ?? 0) + 1
+    if (!step.bonus) seen.set(step.kind, number)
     const total = count(step.kind)
+    const kind = STEP_KIND_LABELS[step.kind]
     const fast = step.paceMin ?? step.paceMax
     const slow = step.paceMax ?? step.paceMin
     return {
       id: step.position,
-      name: STEP_KIND_LABELS[step.kind] + (total > 1 ? ` ${number} of ${total}` : ''),
-      label: step.kind === 'run' ? String(number) : '',
+      name: step.bonus
+        ? `Bonus ${number} · ${kind}`
+        : kind + (total > 1 ? ` ${number} of ${total}` : ''),
+      label: step.kind === 'run' ? `${step.bonus ? 'B' : ''}${number}` : '',
       paceSecPerKm: shownPace(pace),
       target: fast === null || slow === null ? null : { fast, slow },
       tooSlow,

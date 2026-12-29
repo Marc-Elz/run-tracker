@@ -8,6 +8,8 @@ import { fitLabels, scale } from '@/lib/chart'
  * gets the scales. Drawn at its real width, so text keeps its size when the phone is turned.
  */
 const props = defineProps<{
+  /** The picked place, from 0 */
+  modelValue: number
   /** How many bars or points there are */
   count: number
   /** Values of the grid lines, bottom to top */
@@ -23,7 +25,13 @@ const props = defineProps<{
   /** The picked place in words, for a screen reader */
   pickedText: string
 }>()
-const picked = defineModel<number>({ required: true })
+const emit = defineEmits<{ 'update:modelValue': [index: number] }>()
+// Not `defineModel`, which stays silent when the place already shown is tapped: that tap still picks
+// it, on the run summary also on the map (#282)
+const picked = computed({
+  get: () => props.modelValue,
+  set: (index) => emit('update:modelValue', index),
+})
 
 const HEIGHT = 176
 const TOP = 8

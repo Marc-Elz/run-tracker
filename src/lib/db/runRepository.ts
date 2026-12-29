@@ -89,6 +89,10 @@ export interface RunRepository {
   loadRunSteps(runId: string): Promise<RunStep[]>
   /** The steps of several runs in one read (#134), by run id; a run without steps is left out */
   loadStepsOfRuns(runIds: readonly string[]): Promise<Map<string, RunStep[]>>
+  /** How many bonus rounds were asked for in a run (#285), the ones not started yet included */
+  saveBonusRounds(runId: string, rounds: number): Promise<void>
+  /** 0 when none were asked for */
+  loadBonusRounds(runId: string): Promise<number>
   /** Stores a pause of a run (#154), or replaces the one at its position (to close it) */
   savePause(runId: string, pause: RunPause): Promise<void>
   /** The pauses of a run in order */
@@ -146,6 +150,8 @@ export function serialized(repo: RunRepository, enqueue: Queue = createQueue()):
       enqueue(() => repo.saveStepChange(runId, ended, started)),
     loadRunSteps: (runId) => enqueue(() => repo.loadRunSteps(runId)),
     loadStepsOfRuns: (runIds) => enqueue(() => repo.loadStepsOfRuns(runIds)),
+    saveBonusRounds: (runId, rounds) => enqueue(() => repo.saveBonusRounds(runId, rounds)),
+    loadBonusRounds: (runId) => enqueue(() => repo.loadBonusRounds(runId)),
     savePause: (runId, pause) => enqueue(() => repo.savePause(runId, pause)),
     loadPauses: (runId) => enqueue(() => repo.loadPauses(runId)),
     readOverviews: () => enqueue(() => repo.readOverviews()),
@@ -178,6 +184,8 @@ export function unavailableRunRepository(cause: unknown): RunRepository {
     saveStepChange: fail,
     loadRunSteps: fail,
     loadStepsOfRuns: fail,
+    saveBonusRounds: fail,
+    loadBonusRounds: fail,
     savePause: fail,
     loadPauses: fail,
     readOverviews: fail,

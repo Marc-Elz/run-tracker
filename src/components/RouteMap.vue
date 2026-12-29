@@ -70,14 +70,14 @@ function routeData() {
 function lineData() {
   const stretches: Stretch[] = props.stretches?.length
     ? props.stretches
-    : [{ kind: 'run', step: null, lines: props.route.lines }]
+    : [{ kind: 'run', step: null, bonus: false, lines: props.route.lines }]
   return stretches.flatMap((stretch) =>
     stretch.lines.map((coordinates) => ({
       type: 'Feature' as const,
       properties: {
         kind: stretch.kind,
         step: stretch.step,
-        dim: isDimmed(stretch.kind, props.part ?? 'full'),
+        dim: isDimmed(stretch, props.part ?? 'full'),
       },
       geometry: { type: 'LineString' as const, coordinates },
     })),

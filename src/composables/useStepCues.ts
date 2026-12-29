@@ -12,7 +12,10 @@ import { vibrateStepChange } from '@/lib/haptics'
  * first seen running, so a resume or a recovered run never repeats what was said. With the
  * setting off the state still moves on, so turning it on later does not catch up.
  */
-export function useStepCues(timeline: Ref<TimelineStep[]>, enabled: Ref<boolean>) {
+export function useStepCues(
+  timeline: Readonly<Ref<readonly TimelineStep[]>>,
+  enabled: Ref<boolean>,
+) {
   const { status, runSteps, elapsedMs, distanceM } = storeToRefs(useRunStore())
   let state: StepCueState | null = null
 

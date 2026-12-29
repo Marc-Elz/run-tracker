@@ -232,6 +232,54 @@ describe('buildRunParts', () => {
   })
 })
 
+describe('bonus rounds (#285)', () => {
+  const segments = [fixes(0, 80)]
+  const p = (i: number) => at(segments, 0, i, i * 2000)
+  const bonus = (position: number, kind: RunStepKind, from: number, to: number, n: number) => ({
+    ...step(position, kind, p(from), p(to)),
+    bonus: n,
+  })
+
+  it('are in the session and not in the main work, also with a cool-down stopped for them', () => {
+    const { parts, stretches } = buildRunParts({ startedAt: 0, elapsedMs: 160_000 }, segments, [
+      step(0, 'warmup', p(0), p(10)),
+      step(1, 'run', p(10), p(20)),
+      step(2, 'walk', p(20), p(30)),
+      step(3, 'cooldown', p(30), p(35)),
+      bonus(4, 'run', 35, 45, 1),
+      bonus(5, 'walk', 45, 55, 1),
+      step(6, 'cooldown', p(55), p(70)),
+    ])
+    const [, session, main] = parts
+    expect(last(session!.segments[0]!)).toBe(segments[0]![70])
+    expect([main!.segments[0]![0], last(main!.segments[0]!)]).toEqual([fix(10), fix(30)])
+    expect(stretches.map((s) => [s.kind, s.step, s.bonus])).toEqual([
+      ['edge', 0, false],
+      ['run', 1, false],
+      ['walk', 2, false],
+      ['edge', 3, false],
+      ['run', 4, true],
+      ['walk', 5, true],
+      ['edge', 6, false],
+      ['rest', null, false],
+    ])
+  })
+
+  it('draws the walk between a done session and a bonus round as rest', () => {
+    const { parts, stretches } = buildRunParts({ startedAt: 0, elapsedMs: 160_000 }, segments, [
+      step(0, 'run', p(0), p(20)),
+      step(1, 'walk', p(20), p(30)),
+      bonus(2, 'run', 40, 60, 1),
+      bonus(3, 'walk', 60, 80, 1),
+    ])
+    expect(kinds({ parts, stretches })).toEqual(['full', 'main'])
+    expect(stretches.map((s) => s.kind)).toEqual(['run', 'walk', 'rest', 'run', 'walk'])
+    stretches.slice(1).forEach((s, i) => {
+      expect(s.lines[0]![0]).toEqual(last(stretches[i]!.lines[0]!))
+    })
+  })
+})
+
 describe('partHasRoute', () => {
   it('needs two used fixes', () => {
     expect(partHasRoute({ kind: 'main', segments: [[fix(0)]], elapsedMs: 0 })).toBe(false)
@@ -241,11 +289,16 @@ describe('partHasRoute', () => {
 
 describe('isDimmed', () => {
   it('fades the stretches outside the picked part', () => {
-    expect(isDimmed('rest', 'full')).toBe(false)
-    expect(isDimmed('rest', 'session')).toBe(true)
-    expect(isDimmed('edge', 'session')).toBe(false)
-    expect(isDimmed('edge', 'main')).toBe(true)
-    expect(isDimmed('run', 'main')).toBe(false)
-    expect(isDimmed('walk', 'main')).toBe(false)
+    expect(isDimmed({ kind: 'rest', bonus: false }, 'full')).toBe(false)
+    expect(isDimmed({ kind: 'rest', bonus: false }, 'session')).toBe(true)
+    expect(isDimmed({ kind: 'edge', bonus: false }, 'session')).toBe(false)
+    expect(isDimmed({ kind: 'edge', bonus: false }, 'main')).toBe(true)
+    expect(isDimmed({ kind: 'run', bonus: false }, 'main')).toBe(false)
+    expect(isDimmed({ kind: 'walk', bonus: false }, 'main')).toBe(false)
+  })
+
+  it('fades a bonus round in the main work only (#285)', () => {
+    expect(isDimmed({ kind: 'run', bonus: true }, 'main')).toBe(true)
+    expect(isDimmed({ kind: 'run', bonus: true }, 'session')).toBe(false)
   })
 })

@@ -219,13 +219,15 @@ function toRunStep(raw: unknown): RunStep | null {
   if (!isObject(raw)) return null
   const { position, kind, targetKind, targetValue, paceMin, paceMax } = raw
   const { repetition, repetitions, startedElapsedMs, startedDistanceM } = raw
-  const { endedElapsedMs, endedDistanceM } = raw
+  const { endedElapsedMs, endedDistanceM, bonus } = raw
   if (!isCount(position) || !oneOf(RUN_STEP_KINDS, kind) || !oneOf(TARGET_KINDS, targetKind)) {
     return null
   }
   if (![targetValue, paceMin, paceMax].every(isNumberOrNull)) return null
   if (!isRoundOrNull(repetition) || !isRoundOrNull(repetitions)) return null
   if (!isNonNegative(startedElapsedMs) || !isNonNegative(startedDistanceM)) return null
+  // Only a step of a bonus round has it (#285); older files have none
+  if (bonus !== undefined && (!isCount(bonus) || bonus < 1)) return null
   const endOk = (v: unknown) => v === null || isNonNegative(v)
   if (!endOk(endedElapsedMs) || !endOk(endedDistanceM)) return null
   return {
@@ -241,6 +243,7 @@ function toRunStep(raw: unknown): RunStep | null {
     startedDistanceM,
     endedElapsedMs: endedElapsedMs as number | null,
     endedDistanceM: endedDistanceM as number | null,
+    ...(bonus === undefined ? {} : { bonus }),
   }
 }
 

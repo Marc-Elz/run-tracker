@@ -15,6 +15,7 @@ export function createMemoryRunRepository(): RunRepository {
   const efforts = new Map<string, RunEffort>()
   const steps = new Map<string, RunStep[]>()
   const pauses = new Map<string, RunPause[]>()
+  const bonusRounds = new Map<string, number>()
 
   return {
     async createRun(run) {
@@ -60,6 +61,7 @@ export function createMemoryRunRepository(): RunRepository {
       points.delete(id)
       steps.delete(id)
       pauses.delete(id)
+      bonusRounds.delete(id)
       overviews.delete(id)
       efforts.delete(id)
     },
@@ -126,6 +128,13 @@ export function createMemoryRunRepository(): RunRepository {
           )
       }
       return found
+    },
+    async saveBonusRounds(runId, rounds) {
+      if (!runs.has(runId)) throw new Error(`Run ${runId} not found`)
+      bonusRounds.set(runId, rounds)
+    },
+    async loadBonusRounds(runId) {
+      return bonusRounds.get(runId) ?? 0
     },
     async savePause(runId, pause) {
       if (!runs.has(runId)) throw new Error(`Run ${runId} not found`)

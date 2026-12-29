@@ -28,6 +28,8 @@ export interface TimelineStep {
   /** Round 1..repetitions for a step inside a repeat, null outside one */
   repetition: number | null
   repetitions: number | null
+  /** Bonus round 1, 2, … this step belongs to (#285); absent on a scheduled step */
+  bonus?: number
 }
 
 /** A step as it was run: a copy of the plan, plus where in the run it started and ended */
@@ -181,6 +183,104 @@ export function nextStepByHand(
   }
 }
 
+/** The scheduled steps up to the cool-down at the end, and that cool-down (often one step, or none) */
+function splitCooldown(scheduled: readonly TimelineStep[]) {
+  let end = scheduled.length
+  while (end > 0 && scheduled[end - 1]!.kind === 'cooldown') end--
+  return { work: scheduled.slice(0, end), cooldown: scheduled.slice(end) }
+}
+
+/** The steps of a bonus round: one round of the session's last repeat; none without a repeat */
+function bonusRound(scheduled: readonly TimelineStep[]): TimelineStep[] {
+  const last = scheduled.filter((s) => s.repetition !== null).pop()
+  if (!last) return []
+  const round: TimelineStep[] = []
+  for (let i = last.position; scheduled[i]?.repetition === last.repetition; i--) {
+    round.unshift(scheduled[i]!)
+  }
+  return round
+}
+
+/** Bonus rounds that were started, finished or not */
+export const startedBonus = (runSteps: readonly RunStep[]): number =>
+  Math.max(0, ...runSteps.map((s) => s.bonus ?? 0))
+
+/**
+ * The steps of the run with its bonus rounds (#285): what was recorded, then what is left of the
+ * schedule and of `rounds` bonus rounds, then the cool-down. Worked out from the recorded steps
+ * each time, so a recovered run gets the same list. A cool-down that was stopped for a bonus
+ * round stays in it as recorded, and comes again in full after the last one.
+ */
+export function withBonusRounds(
+  scheduled: readonly TimelineStep[],
+  runSteps: readonly RunStep[],
+  rounds: number,
+): readonly TimelineStep[] {
+  const round = bonusRound(scheduled)
+  const started = startedBonus(runSteps)
+  if (round.length === 0 || Math.max(rounds, started) === 0) return scheduled
+  const { work, cooldown } = splitCooldown(scheduled)
+  const todo: TimelineStep[] = work.slice(runSteps.length)
+  const cooledDown = cooldownSteps(work.length, runSteps)
+  if (cooledDown === 0) {
+    const inRound = runSteps.filter((s) => s.bonus === started).length
+    for (let n = Math.max(started, 1); n <= Math.max(rounds, started); n++) {
+      const left = n === started ? round.slice(inRound) : round
+      todo.push(...left.map((s) => ({ ...s, repetition: null, repetitions: null, bonus: n })))
+    }
+  }
+  todo.push(...cooldown.slice(cooledDown))
+  return [...runSteps, ...todo].map((step, position) => ({ ...step, position }))
+}
+
+/** How many steps of the cool-down have started since the last scheduled or bonus round */
+function cooldownSteps(workSteps: number, runSteps: readonly RunStep[]): number {
+  let count = 0
+  for (let i = runSteps.length - 1; i >= workSteps && !runSteps[i]!.bonus; i--) count++
+  return count
+}
+
+/**
+ * What can be done about bonus rounds now: 'add' while rounds are still being run, so more simply
+ * follow; 'start' in the cool-down and once the session is done, where one has to be started by
+ * hand; null for a session without a repeat.
+ */
+export function bonusPhase(
+  scheduled: readonly TimelineStep[],
+  runSteps: readonly RunStep[],
+  rounds: number,
+): 'add' | 'start' | null {
+  if (bonusRound(scheduled).length === 0) return null
+  if (cooldownSteps(splitCooldown(scheduled).work.length, runSteps) > 0) return 'start'
+  const count = withBonusRounds(scheduled, runSteps, rounds).length
+  return runSteps.length === count && openStep(runSteps) === null ? 'start' : 'add'
+}
+
+/** Starts the next bonus round by hand: ends the cool-down under way, or follows a done session */
+export function startBonusRound(
+  scheduled: readonly TimelineStep[],
+  runSteps: readonly RunStep[],
+  totals: StepTotals,
+): StepChange | null {
+  const started = startedBonus(runSteps)
+  if (bonusPhase(scheduled, runSteps, started) !== 'start') return null
+  const [first] = bonusRound(scheduled)
+  const ended = closeOpenStep(runSteps, totals)
+  const last = ended ?? runSteps[runSteps.length - 1]!
+  const step: TimelineStep = {
+    ...first!,
+    position: runSteps.length,
+    repetition: null,
+    repetitions: null,
+    bonus: started + 1,
+  }
+  const at = {
+    elapsedMs: Math.max(last.endedElapsedMs!, totals.elapsedMs),
+    distanceM: Math.max(last.endedDistanceM!, totals.distanceM),
+  }
+  return { ended, started: [startStep(step, at)] }
+}
+
 /** Stop: the open step ends where the run ended, so a finished run has no open step */
 export function closeOpenStep(runSteps: readonly RunStep[], totals: StepTotals): RunStep | null {
   const current = openStep(runSteps)
@@ -247,11 +347,15 @@ export function stepProgress(
   }
 }
 
-/** "Walk" or "Walk · rep 2/6" */
-export function stepKindLabel(step: TimelineStep): string {
-  const label = STEP_KIND_LABELS[step.kind]
-  return step.repetition === null ? label : `${label} · rep ${step.repetition}/${step.repetitions}`
+/** " · rep 2/6" or " · bonus 1", '' for a step outside a round */
+function roundLabel(step: TimelineStep): string {
+  if (step.bonus) return ` · bonus ${step.bonus}`
+  return step.repetition === null ? '' : ` · rep ${step.repetition}/${step.repetitions}`
 }
+
+/** "Walk", "Walk · rep 2/6" or "Walk · bonus 1" */
+export const stepKindLabel = (step: TimelineStep): string =>
+  STEP_KIND_LABELS[step.kind] + roundLabel(step)
 
 /**
  * One line for the next step: "Run 1:00 · rep 2/6". Without the target pace, which comes with
@@ -270,5 +374,5 @@ export function nextStepLabel(step: TimelineStep): string {
     repetitions: null,
     span: null,
   })
-  return step.repetition === null ? text : `${text} · rep ${step.repetition}/${step.repetitions}`
+  return text + roundLabel(step)
 }

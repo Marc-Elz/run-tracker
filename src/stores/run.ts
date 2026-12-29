@@ -72,6 +72,8 @@ export const useRunStore = defineStore('run', () => {
   const sessionId = ref<string | null>(null)
   // The session's steps as run so far (#101); empty for a free run
   const runSteps = ref<RunStep[]>([])
+  // Bonus rounds asked for so far (#285), the ones already run included
+  const bonusRounds = ref(0)
   // Brought back after the app was killed mid-run; cleared on resume
   const recovered = ref(false)
   // When recording stopped early because the app was killed (#81); kept through a resume
@@ -159,6 +161,14 @@ export const useRunStore = defineStore('run', () => {
     if (id === null || (status.value !== 'running' && status.value !== 'paused')) return
     runSteps.value = applyChange(runSteps.value, change)
     persist((r) => r.saveStepChange(id, change.ended, change.started))
+  }
+
+  /** How many bonus rounds this run gets in all (#285); stored, so an app kill keeps them */
+  function setBonusRounds(rounds: number) {
+    const id = runId.value
+    if (id === null || (status.value !== 'running' && status.value !== 'paused')) return
+    bonusRounds.value = rounds
+    persist((r) => r.saveBonusRounds(id, rounds))
   }
 
   function tick(t: number = Date.now()) {
@@ -419,6 +429,7 @@ export const useRunStore = defineStore('run', () => {
     runId.value = null
     sessionId.value = null
     runSteps.value = []
+    bonusRounds.value = 0
     runPauses.value = []
     startedAt.value = null
     finishedAt.value = null
@@ -493,6 +504,7 @@ export const useRunStore = defineStore('run', () => {
     const restored = toSegments(await repo.loadPoints(latest.id), latest.segment)
     const totals = summarizeTrack(restored)
     const steps = await repo.loadRunSteps(latest.id)
+    const bonus = await repo.loadBonusRounds(latest.id)
     const stored = await repo.loadPauses(latest.id)
     // A second recovery of the same run finds it paused: then the earlier loss is kept
     recordingLostAt.value = lostRecordingAt(latest, stored, restored) ?? latest.recordingLostAt
@@ -500,6 +512,7 @@ export const useRunStore = defineStore('run', () => {
     runId.value = latest.id
     sessionId.value = latest.sessionId
     runSteps.value = steps
+    bonusRounds.value = bonus
     startedAt.value = latest.startedAt
     segments.value = restored
     segmentFilter.value = emptySegmentFilter()
@@ -545,6 +558,7 @@ export const useRunStore = defineStore('run', () => {
     runId,
     sessionId,
     runSteps,
+    bonusRounds,
     startedAt,
     recovered,
     saveError,
@@ -580,6 +594,7 @@ export const useRunStore = defineStore('run', () => {
     loadPauses,
     runPauses,
     applyStepChange,
+    setBonusRounds,
     doneSessionIds,
     linkRun,
     linkRuns,
