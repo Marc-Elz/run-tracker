@@ -121,7 +121,7 @@ describe('SettingsView', () => {
     const wrapper = await open(allGood)
     expect(wrapper.text()).toContain('Ready to track')
     expect(wrapper.text()).toContain('Allowed')
-    expect(wrapper.text()).toContain('Only this time') // the tip: the state itself can't tell
+    expect(wrapper.text()).not.toContain('Only this time') // Android's own dialog says it (#292)
     expect(wrapper.text()).not.toContain('all the time')
     expect(button(wrapper, 'Allow')).toBeUndefined() // nothing to fix, only the revoke links
     expect(wrapper.text()).toContain('Never sleeping apps')
@@ -131,6 +131,9 @@ describe('SettingsView', () => {
   it('offers Allow for a permission that can still be asked, and Open settings once refused', async () => {
     const wrapper = await open({ ...allGood, location: 'prompt', notifications: 'denied' })
     expect(wrapper.text()).toContain('2 things need attention')
+    expect(wrapper.text()).toContain('Action needed')
+    expect(wrapper.text()).toContain('Not allowed. Needed to record a run.')
+    expect(wrapper.text()).not.toContain('Only this time')
 
     await button(wrapper, 'Allow')!.trigger('click')
     expect(mocks.requestLocationPermission).toHaveBeenCalledOnce()
