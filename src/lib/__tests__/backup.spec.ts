@@ -467,7 +467,7 @@ describe('training programs in the backup', () => {
     expect(() => parseBackup(file({}))).toThrow(/training programs cannot be read/)
   })
 
-  it('leaves out a malformed program and counts it, keeping the others', () => {
+  it('leaves out a malformed program, keeping the others', () => {
     const good = bundle('good')
     const broken = (change: (b: ProgramBundle) => unknown) => change(structuredClone(bundle('x')))
     const parsed = parseBackup(
@@ -475,23 +475,26 @@ describe('training programs in the backup', () => {
         good,
         broken((b) => ({ ...b, program: { ...b.program, weeks: 0 } })),
         broken((b) => ({ ...b, program: { ...b.program, startDate: '2027-13-01' } })),
-        broken((b) => ({ ...b, sessions: [{ ...b.sessions[0], week: 11 }] })),
-        broken((b) => ({ ...b, sessions: [{ ...b.sessions[0], programId: 'other' }] })),
-        broken((b) => ({ ...b, sessions: [{ ...b.sessions[0], type: 'sprint' }] })),
-        broken((b) => ({ ...b, steps: [{ ...b.steps[0], sessionId: 'nowhere' }] })),
-        // The repeat covers one step, but that step is gone
-        broken((b) => ({ ...b, steps: [b.steps[0]] })),
         broken((b) => ({ ...b, steps: 'none' })),
         // The rules of a program entered in the app
         broken((b) => ({ ...b, program: { ...b.program, weeks: 500 } })),
         broken((b) => ({ ...b, program: { ...b.program, name: 'x'.repeat(300) } })),
-        broken((b) => ({ ...b, sessions: [{ ...b.sessions[0], title: 'x'.repeat(300) }] })),
         'not an object',
       ]),
     )
     expect(parsed.programs.map((p) => p.program.id)).toEqual(['good'])
-    expect(parsed.problems).toHaveLength(12)
+    expect(parsed.problems.map((p) => p.kind)).toEqual(Array(6).fill('program'))
   })
+
+  it.each([{ week: 11 }, { programId: 'other' }, { type: 'sprint' }, { title: 'x'.repeat(300) }])(
+    'refuses a session with %j',
+    (over) => {
+      const b = bundle('p')
+      const parsed = parseBackup(file([{ ...b, sessions: [{ ...b.sessions[0], ...over }] }]))
+      expect(parsed.programs[0]!.sessions).toEqual([])
+      expect(parsed.problems).toMatchObject([{ kind: 'session', cause: 'session' }])
+    },
+  )
 
   it('names each program it leaves out and says why (#281)', () => {
     const b = bundle('x')
@@ -500,32 +503,116 @@ describe('training programs in the backup', () => {
       file([
         { ...b, program: { ...b.program, weeks: 0 } },
         { ...b, program: { ...b.program, name: 7 } },
-        { ...b, sessions: [{ ...sessions[0], id: '' }] },
-        { ...b, sessions: [{ ...sessions[0], type: 'sprint', title: '' }] },
-        { ...b, steps: [{ ...steps[0], kind: 'jump' }] },
-        { ...b, steps: [steps[0]] },
-        { ...b, steps: [{ ...steps[0], sessionId: 'nowhere' }] },
-        { ...b, sessions: [...sessions, ...sessions] },
+        { ...b, sessions: 'none' },
+        b,
+        { ...bundle('y'), sessions: [{ ...sessions[0], programId: 'y' }], steps },
       ]),
     )
     const details = 'Its name, goal, number of weeks or a date is not valid.'
     expect(parsed.problems.map((p) => [p.label, p.cause, p.reason])).toEqual([
       ['Half', 'details', details],
       ['Program 2 in the file', 'details', details],
-      ['Half', 'session-id', 'Session "6×400 m" in week 1 has no id.'],
-      ['Half', 'session', "A session without a title in week 1 can't be read."],
-      ['Half', 'session', 'Session "6×400 m" in week 1 has a step that can\'t be read.'],
-      ['Half', 'session', 'Session "6×400 m" in week 1 has steps that don\'t fit together.'],
-      ['Half', 'session', 'A step has no session.'],
-      ['Half', 'ids', 'It uses an id twice, or the same ids as another program in the file.'],
+      ['Half', 'details', "Its sessions or steps can't be read."],
+      ['Half', 'ids', 'It uses the same ids as another program in the file.'],
     ])
+    expect(parsed.programs).toEqual([b])
+  })
+
+  describe('a program with a bad session (#281)', () => {
+    /** The good session of `bundle('p')`, and a second one to damage */
+    const two = () => {
+      const b = bundle('p')
+      const other = bundle('q')
+      const session = { ...other.sessions[0]!, programId: 'p', week: 2, title: 'Easy run' }
+      return { good: b, session, steps: other.steps }
+    }
+    type Two = ReturnType<typeof two>
+    const read = (change: (t: Two) => { session?: unknown; steps?: unknown[] }) => {
+      const t = two()
+      const { session = t.session, steps = t.steps } = change(t)
+      return parseBackup(
+        file([
+          {
+            ...t.good,
+            sessions: [...t.good.sessions, session],
+            steps: [...steps, ...t.good.steps],
+            skipped: ['q-s'],
+          },
+        ]),
+      )
+    }
+    const label = 'Easy run · week 2 · Half'
+
+    it.each<[string, (t: Two) => { session?: unknown; steps?: unknown[] }, string, string]>([
+      [
+        'without an id',
+        (t) => ({
+          session: { ...t.session, id: '' },
+          steps: t.steps.map((s) => ({ ...s, sessionId: '' })),
+        }),
+        label,
+        'It has no id.',
+      ],
+      [
+        'of an unknown type',
+        (t) => ({ session: { ...t.session, type: 'sprint' } }),
+        label,
+        'Its title, week, type or notes are not valid.',
+      ],
+      [
+        'without a readable title or week',
+        (t) => ({ session: { ...t.session, title: 7, week: 'x' } }),
+        'Session 2 in the file · Half',
+        'Its title, week, type or notes are not valid.',
+      ],
+      [
+        'with an unreadable step',
+        (t) => ({ steps: [t.steps[0], { ...t.steps[1], kind: 'jump' }] }),
+        label,
+        "One of its steps can't be read.",
+      ],
+      [
+        'whose repeat covers a step that is gone',
+        (t) => ({ steps: [t.steps[0]] }),
+        label,
+        "Its steps don't fit together.",
+      ],
+      [
+        'with a step id of another session',
+        (t) => ({ steps: [t.steps[0], { ...t.steps[1], id: 'p-x' }] }),
+        label,
+        'It uses an id that is used elsewhere in the program.',
+      ],
+    ])('leaves out only the session %s, with its steps and skip', (_, change, name, reason) => {
+      const parsed = read(change)
+      expect(parsed.programs).toEqual([two().good])
+      expect(parsed.problems).toEqual([
+        expect.objectContaining({ kind: 'session', label: name, reason, id: 'p' }),
+      ])
+    })
+
+    it('says so when steps belong to a session that is not in the file', () => {
+      const parsed = read((t) => ({
+        steps: [...t.steps, { ...t.steps[1], id: 'lost', sessionId: 'nowhere' }],
+      }))
+      expect(parsed.programs[0]!.sessions).toHaveLength(2)
+      expect(parsed.programs[0]!.steps).toHaveLength(4)
+      expect(parsed.problems).toMatchObject([{ kind: 'session', label: 'Unknown · Half' }])
+    })
+
+    it('leaves out both sessions that share an id, and keeps the program without sessions', () => {
+      const b = bundle('p')
+      const parsed = parseBackup(file([{ ...b, sessions: [...b.sessions, ...b.sessions] }]))
+      expect(parsed.programs).toEqual([{ program: b.program, sessions: [], steps: [] }])
+      expect(parsed.problems.map((p) => p.kind)).toEqual(['session', 'session'])
+    })
   })
 
   it('reads a duplicate of a program whose session has no id, as the advice says (#281)', () => {
     const b = bundle('p')
     b.sessions[0]!.id = ''
     for (const step of b.steps) step.sessionId = ''
-    expect(parseBackup(buildBackup([], [b], 0)).programs).toEqual([])
+    expect(parseBackup(buildBackup([], [b], 0)).programs[0]!.sessions).toEqual([])
     const copy = copyProgram(b, 1)
     expect(parseBackup(buildBackup([], [copy], 0))).toEqual({
       runs: [],

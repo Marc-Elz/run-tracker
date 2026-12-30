@@ -391,7 +391,9 @@ describe('backup and restore of runs', () => {
       })
       const { problems } = await backUpRuns(repo, 0)
       expect(JSON.parse(share.shared.text).programs).toHaveLength(1)
-      expect(problems).toMatchObject([{ kind: 'program', label: 'Half', cause: 'session-id' }])
+      expect(problems).toMatchObject([
+        { kind: 'session', label: 'Easy · week 1 · Half', cause: 'session-id' },
+      ])
     })
 
     it('says a left-out item is on this phone when it is, and counts it there', async () => {
@@ -422,7 +424,7 @@ describe('backup and restore of runs', () => {
       )
       // A phone without them: left out
       const empty = await restoreRuns(repos(), text)
-      expect(empty).toMatchObject({ skipped: 0, programsSkipped: 0 })
+      expect(empty).toMatchObject({ skipped: 0, programsAdded: 1, programsSkipped: 0 })
       expect(empty.problems.map((p) => p.onPhone)).toEqual([undefined, undefined])
 
       // The phone the backup came from, its session repaired since (#277)
@@ -433,9 +435,57 @@ describe('backup and restore of runs', () => {
       expect(result).toMatchObject({ added: 0, skipped: 1, programsAdded: 0, programsSkipped: 1 })
       expect(result.problems).toMatchObject([
         { kind: 'run', onPhone: true },
-        { kind: 'program', cause: 'session-id', onPhone: true },
+        { kind: 'session', cause: 'session-id', onPhone: true },
       ])
       expect(await target.training.getSession('s')).not.toBeNull()
+    })
+
+    it('restores a program without its bad session, and the run of it without a link', async () => {
+      const program = {
+        id: 'p',
+        name: 'Walk to work',
+        goal: null,
+        weeks: 1,
+        startDate: null,
+        colorFamily: 2 as const,
+        createdAt: 1,
+        updatedAt: 1,
+      }
+      const session = (id: string, position: number, title: string) => ({
+        id,
+        programId: 'p',
+        week: 1,
+        position,
+        type: 'easy' as const,
+        title,
+        notes: null,
+      })
+      const sessions = [session('', 0, 'Walk there'), session('s', 1, 'Walk back')]
+      const text = buildBackup(
+        [
+          { run: { ...finished('a', 1), sessionId: '' }, points: [point(1)] },
+          { run: { ...finished('b', 2), sessionId: 's' }, points: [point(2)] },
+        ],
+        [{ program, sessions, steps: [] }],
+        0,
+      )
+      const target = repos()
+      const result = await restoreRuns(target, text)
+      expect(result).toMatchObject({ added: 2, programsAdded: 1, programsSkipped: 0 })
+      expect(result.problems).toMatchObject([
+        { kind: 'run', cause: 'link' },
+        { kind: 'session', label: 'Walk there · week 1 · Walk to work' },
+      ])
+      expect((await target.training.listSessions('p')).map((s) => s.id)).toEqual(['s'])
+      expect((await target.getRun('a'))!.sessionId).toBeNull()
+      expect((await target.getRun('b'))!.sessionId).toBe('s')
+
+      // A program refused as a whole is named once, not again for its bad session
+      const clashing = repos()
+      await clashing.training.createProgram({ ...program, id: 'mine' })
+      await clashing.training.saveSession({ ...session('s', 0, 'Mine'), programId: 'mine' })
+      const clash = await restoreRuns(clashing, text)
+      expect(clash.problems.map((p) => p.kind)).toEqual(['run', 'program'])
     })
 
     it('names a restored run that lost its link, but not one that was already here', async () => {

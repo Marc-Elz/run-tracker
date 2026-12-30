@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { problemAdvice, resultLines, type BackupResult } from '@/lib/backupResult'
+import { inFixOrder, problemAdvice, resultLines, type BackupResult } from '@/lib/backupResult'
 
 /** How a backup or restore ended (#281): the counts, then everything that needs attention */
 const props = defineProps<{ result: BackupResult }>()
 const emit = defineEmits<{ close: [] }>()
 
+const KIND = { run: 'Run', program: 'Program', session: 'Session' }
+const problems = computed(() => inFixOrder(props.result.problems))
 const lines = computed(() => resultLines(props.result))
 </script>
 
@@ -14,9 +16,9 @@ const lines = computed(() => resultLines(props.result))
     <div role="status">
       <p v-for="line in lines" :key="line" class="line">{{ line }}</p>
     </div>
-    <ul v-if="result.problems.length > 0" class="problems">
-      <li v-for="(problem, i) in result.problems" :key="i" class="problem">
-        <p class="name">{{ problem.kind === 'run' ? 'Run' : 'Program' }}: {{ problem.label }}</p>
+    <ul v-if="problems.length > 0" class="problems">
+      <li v-for="(problem, i) in problems" :key="i" class="problem">
+        <p class="name">{{ KIND[problem.kind] }}: {{ problem.label }}</p>
         <p>{{ problem.reason }}</p>
         <p class="advice">{{ problemAdvice(problem, result.action) }}</p>
       </li>

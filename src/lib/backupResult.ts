@@ -3,22 +3,22 @@ import { formatDistanceKm, formatRunDate, runTitle } from '@/lib/format'
 /**
  * What went wrong with an item, which decides the advice:
  * - details: the run, or the program's own fields, can't be read
- * - session: a session of the program or its steps can't be read
- * - session-id: a session of the program has no id
+ * - session: the session or its steps can't be read
+ * - session-id: the session has no id
  * - ids: the program shares ids with another one, in the file or on this phone
  * - link: only the run's session link is unusable; the run itself is kept (#277)
  */
 export type ProblemCause = 'details' | 'session' | 'session-id' | 'ids' | 'link'
 
-/** A run or program in a backup file that can't be read back as it was (#281) */
+/** A run, program or session in a backup file that can't be read back as it was (#281) */
 export interface BackupProblem {
-  kind: 'run' | 'program'
+  kind: 'run' | 'program' | 'session'
   /** What can still be read of it, else its place in the file: "Run 12 in the file" */
   label: string
   /** Why, in words for the user */
   reason: string
   cause: ProblemCause
-  /** Left out of a restore, but this phone already has it, so nothing is missing */
+  /** Left out of a restore, but this phone already has it (for a session: its program) */
   onPhone?: boolean
 }
 
@@ -63,23 +63,31 @@ export function programLabel(raw: unknown, index: number): string {
   return isShown(name) ? short(name) : `Program ${index + 1} in the file`
 }
 
-/** 'Session "Easy run" in week 2', for the reason a program can't be read */
-export function sessionLabel(raw: unknown): string {
+/** "Easy run · week 2 · Half marathon"; `index` is its place in the program */
+export function sessionLabel(raw: unknown, index: number, program: string): string {
   const { title, week } = isObject(raw) ? raw : {}
-  const named = isShown(title) ? `Session "${short(title)}"` : 'A session without a title'
-  return typeof week === 'number' && Number.isFinite(week) ? `${named} in week ${week}` : named
+  const parts = [isShown(title) ? short(title) : `Session ${index + 1} in the file`]
+  if (typeof week === 'number' && Number.isFinite(week)) parts.push(`week ${week}`)
+  return [...parts, short(program)].join(' · ')
 }
 
-/** "3 runs, 2 programs"; runs and programs are never added together */
-export function countsText(runs: number, programs: number, none = 'nothing'): string {
+/** "3 runs, 2 programs"; runs, programs and sessions are never added together */
+export function countsText(runs: number, programs: number, sessions = 0): string {
   const parts: string[] = []
   if (runs > 0) parts.push(runs === 1 ? '1 run' : `${runs} runs`)
   if (programs > 0) parts.push(programs === 1 ? '1 program' : `${programs} programs`)
-  return parts.length > 0 ? parts.join(', ') : none
+  if (sessions > 0) parts.push(sessions === 1 ? '1 session' : `${sessions} sessions`)
+  return parts.length > 0 ? parts.join(', ') : 'nothing'
 }
 
 const count = (problems: BackupProblem[], kind: BackupProblem['kind']) =>
   problems.filter((p) => p.kind === kind).length
+
+/** Runs that only lost their link come last: the session they need is fixed first */
+export const inFixOrder = (problems: BackupProblem[]) => [
+  ...problems.filter((p) => p.cause !== 'link'),
+  ...problems.filter((p) => p.cause === 'link'),
+]
 
 /** The counts of a backup or restore, one line each */
 export function resultLines(result: BackupResult): string[] {
@@ -87,7 +95,11 @@ export function resultLines(result: BackupResult): string[] {
   const unlinked = result.problems.filter((p) => p.cause === 'link')
   // One that is on the phone anyway counts as that, not as left out
   const unreadable = result.problems.filter((p) => p.cause !== 'link' && !p.onPhone)
-  const bad = countsText(count(unreadable, 'run'), count(unreadable, 'program'))
+  const bad = countsText(
+    count(unreadable, 'run'),
+    count(unreadable, 'program'),
+    count(unreadable, 'session'),
+  )
   if (result.action === 'backup') {
     const items = countsText(result.runs, result.programs)
     lines.push(
@@ -119,15 +131,21 @@ export function problemAdvice(
 ): string {
   if (cause === 'link') {
     return action === 'backup'
-      ? 'Open the run and link it to its session again, then back up again. If its program is listed here too, fix that first.'
-      : 'Open the run and link it to its session again.'
+      ? 'Open the run and link it to its session again, then back up again. If its session is listed here too, fix that first.'
+      : 'Open the run and link it to its session again. If its session is listed here too, add that first.'
   }
   if (action === 'restore') {
+    if (onPhone && kind === 'session') {
+      return 'This program is already on this phone and was not changed. Only its copy in this backup is damaged, so make a new backup.'
+    }
     if (onPhone) {
       return `Nothing is missing: this ${kind} is already on this phone. Only its copy in this backup is damaged, so make a new backup.`
     }
     if (kind === 'run') {
       return 'Try another backup, or import the run from a GPX file.'
+    }
+    if (kind === 'session') {
+      return 'The rest of the program was restored. Open the program, add this session again and link its runs with "Link runs".'
     }
     return cause === 'ids'
       ? 'The other program was kept. If you miss this one, make it again and link its runs with "Link runs".'
@@ -139,7 +157,7 @@ export function problemAdvice(
       return 'Open the program, correct or delete that session, then back up again.'
     case 'session-id':
     case 'ids':
-      return 'Open the program and tap "Duplicate program": the copy can be backed up. Then delete the original, link its runs to the copy with "Link runs", and back up again.'
+      return 'Open the program and tap "Duplicate program": the copy can be backed up in full. Then delete the original, link its runs to the copy with "Link runs", and back up again.'
     default:
       return 'Open the program, tap "Edit" and correct its details, then back up again.'
   }

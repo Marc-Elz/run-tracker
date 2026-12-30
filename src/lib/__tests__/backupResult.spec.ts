@@ -16,31 +16,38 @@ describe('resultLines (#281)', () => {
       skipped: 32,
       programsAdded: 0,
       programsSkipped: 2,
-      problems: [problem('program', 'session-id'), problem('run', 'link')],
+      problems: [
+        problem('program', 'details'),
+        problem('session', 'session-id'),
+        problem('session', 'session'),
+        problem('run', 'link'),
+      ],
     }
     expect(resultLines(result)).toEqual([
       'Restored: 5 runs',
       'Already on this phone: 32 runs, 2 programs',
-      'Left out: 1 program',
+      'Left out: 1 program, 2 sessions',
       'Restored without their session: 1 run',
     ])
     expect(resultLines({ ...result, added: 0, problems: [] })[0]).toBe('Restored: nothing')
   })
 
   it('does not call an item left out when this phone has it', () => {
-    const there = { ...problem('program', 'session-id'), onPhone: true }
+    const there = { ...problem('program', 'details'), onPhone: true }
+    const session = { ...problem('session', 'session-id'), onPhone: true }
     const result = {
       action: 'restore' as const,
       added: 0,
       skipped: 36,
       programsAdded: 0,
       programsSkipped: 3,
-      problems: [there],
+      problems: [there, session],
     }
     expect(resultLines(result)).toEqual([
       'Restored: nothing',
       'Already on this phone: 36 runs, 3 programs',
     ])
+    expect(problemAdvice(session, 'restore')).toContain('make a new backup')
     expect(problemAdvice(there, 'restore')).toMatch(/^Nothing is missing: this program is already/)
   })
 
@@ -49,25 +56,30 @@ describe('resultLines (#281)', () => {
     expect(resultLines({ ...result, problems: [] })).toEqual([
       'Saved 37 runs, 2 programs to Download/b.json',
     ])
-    const problems = [problem('run', 'details'), problem('program', 'session')]
+    const problems = [
+      problem('run', 'details'),
+      problem('program', 'details'),
+      problem('session', 'session'),
+    ]
     expect(resultLines({ ...result, savedAs: null, problems })).toEqual([
       'Backed up 37 runs, 2 programs',
-      "In the file, but can't be restored from it: 1 run, 1 program",
+      "In the file, but can't be restored from it: 1 run, 1 program, 1 session",
     ])
   })
 })
 
 describe('problemAdvice (#281)', () => {
   it('fits the cause while the data is still on the phone', () => {
-    expect(problemAdvice(problem('program', 'session-id'), 'backup')).toContain('Duplicate program')
-    expect(problemAdvice(problem('program', 'session'), 'backup')).toContain('that session')
+    expect(problemAdvice(problem('session', 'session-id'), 'backup')).toContain('Duplicate program')
+    expect(problemAdvice(problem('session', 'session'), 'backup')).toContain('that session')
     expect(problemAdvice(problem('program', 'details'), 'backup')).toContain('Edit')
     expect(problemAdvice(problem('run', 'details'), 'backup')).toContain('Export GPX')
   })
 
   it('points to another source after a restore', () => {
     expect(problemAdvice(problem('run', 'details'), 'restore')).toContain('another backup')
-    expect(problemAdvice(problem('program', 'session'), 'restore')).toContain('Link runs')
+    expect(problemAdvice(problem('session', 'session'), 'restore')).toContain('add this session')
+    expect(problemAdvice(problem('program', 'details'), 'restore')).toContain('Link runs')
     expect(problemAdvice(problem('run', 'link'), 'restore')).toContain('link it to its session')
   })
 })
