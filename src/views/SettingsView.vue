@@ -161,7 +161,7 @@ const rows = computed<Row[]>(() => {
           title: 'Location',
           tone: 'ok',
           text: 'Allowed',
-          secondary: { label: 'Revoke in settings', run: openAppSettings },
+          secondary: { label: 'Revoke', run: openAppSettings },
         }
       : s.location === 'unknown'
         ? {
@@ -185,7 +185,7 @@ const rows = computed<Row[]>(() => {
           title: 'Notifications',
           tone: 'ok',
           text: 'Allowed',
-          secondary: { label: 'Revoke in settings', run: openAppSettings },
+          secondary: { label: 'Revoke', run: openAppSettings },
         }
       : s.notifications === 'unknown'
         ? { key: 'notifications', title: 'Notifications', tone: 'unknown', text: unknownText }
@@ -205,7 +205,7 @@ const rows = computed<Row[]>(() => {
           tone: 'ok',
           text: 'Unrestricted',
           hint: SAMSUNG_HINT,
-          secondary: { label: 'Change in settings', run: openBatterySettings },
+          secondary: { label: 'Change', run: openBatterySettings },
         }
       : s.battery === 'unknown'
         ? {

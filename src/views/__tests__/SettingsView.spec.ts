@@ -177,25 +177,18 @@ describe('SettingsView', () => {
     expect(wrapper.text()).toContain('Could not check')
     expect(wrapper.text()).toContain('Some settings could not be checked')
     // only the other rows (location, battery) have their settings link
-    expect(permissionButtons(wrapper).map((b) => b.text())).toEqual([
-      'Revoke in settings',
-      'Change in settings',
-    ])
+    expect(permissionButtons(wrapper).map((b) => b.text())).toEqual(['Revoke', 'Change'])
   })
 
   it('lets you open the system pages to revoke or change what is granted', async () => {
     const wrapper = await open(allGood)
-    expect(permissionButtons(wrapper).map((b) => b.text())).toEqual([
-      'Revoke in settings',
-      'Revoke in settings',
-      'Change in settings',
-    ])
+    expect(permissionButtons(wrapper).map((b) => b.text())).toEqual(['Revoke', 'Revoke', 'Change'])
 
     await permissionButtons(wrapper)[0]!.trigger('click')
     await permissionButtons(wrapper)[1]!.trigger('click')
     expect(mocks.openAppSettings).toHaveBeenCalledTimes(2)
 
-    await button(wrapper, 'Change in settings')!.trigger('click')
+    await button(wrapper, 'Change')!.trigger('click')
     expect(mocks.openBatterySettings).toHaveBeenCalledOnce()
   })
 
