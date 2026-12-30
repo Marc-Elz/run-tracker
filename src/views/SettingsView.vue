@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAppResume } from '@/composables/useAppResume'
+import OptionBar from '@/components/OptionBar.vue'
+import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import { openAppSettings, requestLocationPermission } from '@/lib/gps'
 import { askBatteryExemption, ensureNotifications, openBatterySettings } from '@/lib/runPower'
 import { getTrackingStatus, type TrackingStatus } from '@/lib/trackingStatus'
@@ -30,8 +32,6 @@ import { formatMinSec, parseMinSec } from '@/lib/training'
 import { formatDayMonth, formatPace } from '@/lib/format'
 import { MAP_KEY_PROVIDER, MAP_KEY_SIGNUP_URL, mapKeySource } from '@/lib/mapStyle'
 import { speak } from '@/lib/speech'
-import OptionBar from '@/components/OptionBar.vue'
-import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import { useBackupStore } from '@/stores/backup'
 import { useRunStore } from '@/stores/run'
 
