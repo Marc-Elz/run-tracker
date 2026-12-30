@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { RunRecord, StoredPoint } from '@/lib/db/runRepository'
 import type { RunStep } from '@/lib/stepProgress'
 import type { RunPause } from '@/lib/runPauses'
-import type { ProgramBundle } from '@/lib/training'
+import { copyProgram, type ProgramBundle } from '@/lib/training'
 import { BackupError, backupFileName, backupKey, buildBackup, parseBackup } from '../backup'
 
 const run = (id: string, over: Partial<RunRecord> = {}): RunRecord => ({
@@ -86,7 +86,7 @@ describe('buildBackup and parseBackup', () => {
       version: 2,
       exportedAt: 5_000,
     })
-    expect(parseBackup(text)).toEqual({ runs, programs: [], rejected: 0 })
+    expect(parseBackup(text)).toEqual({ runs, programs: [], problems: [] })
   })
 
   it('keeps the session a run was started from, and reads a run without one as a free run (#40)', () => {
@@ -113,7 +113,36 @@ describe('buildBackup and parseBackup', () => {
       runs: [{ ...entry, run: { ...entry.run, sessionId: bad } }],
       programs: [],
     })
-    expect(parseBackup(text)).toEqual({ runs: [entry], programs: [], rejected: 0 })
+    const parsed = parseBackup(text)
+    expect(parsed).toMatchObject({ runs: [entry], programs: [] })
+    expect(parsed.problems).toEqual([
+      expect.objectContaining({ kind: 'run', cause: 'link', runId: 'a' }),
+    ])
+  })
+
+  it('names each run it leaves out and says why, or gives its place in the file (#281)', () => {
+    const startedAt = new Date(2020, 3, 15, 7, 12).getTime()
+    const bad = run('x', { name: 'Haren', startedAt, distanceM: 5_020 })
+    const text = JSON.stringify({
+      format: 'run-tracker-backup',
+      version: 2,
+      exportedAt: 0,
+      runs: [
+        { run: bad, points: 'none' },
+        { run: { ...bad, name: null }, points: [], steps: 7 },
+        { run: { ...bad, name: 5 }, points: [], pauses: 7 },
+        { run: { ...bad, name: '', startedAt: 'x', distanceM: null }, points: [] },
+        'not an object',
+      ],
+      programs: [],
+    })
+    expect(parseBackup(text).problems.map((p) => [p.label, p.reason])).toEqual([
+      ['Haren · Wed 15 Apr 2020 · 5.02 km', "Its GPS track can't be read."],
+      ['Wed 15 Apr 2020 · 07:12 · 5.02 km', "Its training steps can't be read."],
+      ['Wed 15 Apr 2020 · 07:12 · 5.02 km', 'Its name, date, time or distance is not valid.'],
+      ['Run 4 in the file', 'Its name, date, time or distance is not valid.'],
+      ['Run 5 in the file', 'Its name, date, time or distance is not valid.'],
+    ])
   })
 
   it('keeps where recording stopped early, and reads a run without it as unmarked (#81)', () => {
@@ -134,7 +163,7 @@ describe('buildBackup and parseBackup', () => {
     })
     const parsed = parseBackup(text)
     expect(parsed.runs.map((r) => r.run)).toEqual([run('b')])
-    expect(parsed.rejected).toBe(1)
+    expect(parsed.problems).toHaveLength(1)
   })
 
   it('keeps an imported run marked, and writes nothing for a recorded run (#228)', () => {
@@ -259,7 +288,7 @@ describe('buildBackup and parseBackup', () => {
     })
     const parsed = parseBackup(text)
     expect(parsed.runs.map((r) => r.run.id)).toEqual(['good'])
-    expect(parsed.rejected).toBe(9)
+    expect(parsed.problems).toHaveLength(9)
   })
 
   it('reads a run without pauses as none, and rejects a run with a bad pause (#154)', () => {
@@ -291,7 +320,7 @@ describe('buildBackup and parseBackup', () => {
       ['old', []],
       ['x', [runPause(0)]],
     ])
-    expect(parsed.rejected).toBe(11)
+    expect(parsed.problems).toHaveLength(11)
   })
 
   it('keeps the bonus round of a step, and rejects a bad one (#285)', () => {
@@ -302,7 +331,7 @@ describe('buildBackup and parseBackup', () => {
     expect(read(steps).runs[0]!.steps).toEqual(steps)
     expect(read(steps).runs[0]!.steps![0]).not.toHaveProperty('bonus')
     for (const bonus of [0, -1, 1.5, 'x', null]) {
-      expect(read([{ ...runStep(0), bonus }]).rejected).toBe(1)
+      expect(read([{ ...runStep(0), bonus }]).problems).toHaveLength(1)
     }
   })
 
@@ -330,7 +359,7 @@ describe('buildBackup and parseBackup', () => {
       ['old', []],
       ['x', [runStep(0)]],
     ])
-    expect(parsed.rejected).toBe(8)
+    expect(parsed.problems).toHaveLength(8)
   })
 })
 
@@ -390,7 +419,7 @@ describe('training programs in the backup', () => {
   it('round-trips programs with their sessions and steps next to the runs', () => {
     const runs = [{ run: run('a'), points: [point()], steps: [], pauses: [] }]
     const programs = [bundle('p'), bundle('q')]
-    expect(parseBackup(buildBackup(runs, programs, 0))).toEqual({ runs, programs, rejected: 0 })
+    expect(parseBackup(buildBackup(runs, programs, 0))).toEqual({ runs, programs, problems: [] })
   })
 
   it('keeps the skipped sessions of a program, and reads a program without them as none (#102)', () => {
@@ -398,14 +427,14 @@ describe('training programs in the backup', () => {
     const read = parseBackup(buildBackup([], [skipped, bundle('q')], 0))
     expect(read.programs[0]!.skipped).toEqual(['p-s'])
     expect(read.programs[1]).not.toHaveProperty('skipped')
-    expect(read.rejected).toBe(0)
+    expect(read.problems).toEqual([])
   })
 
   it('drops skips of sessions the program does not have, without rejecting the program (#102)', () => {
     const odd = { ...bundle('p'), skipped: ['p-s', 'p-s', 'other', 7] }
     const read = parseBackup(file([odd]))
     expect(read.programs[0]!.skipped).toEqual(['p-s'])
-    expect(read.rejected).toBe(0)
+    expect(read.problems).toEqual([])
     const none = parseBackup(file([{ ...bundle('p'), skipped: ['other'] }]))
     expect(none.programs[0]).not.toHaveProperty('skipped')
   })
@@ -420,7 +449,7 @@ describe('training programs in the backup', () => {
     const read = parseBackup(
       file([without, odd('q', 4), odd('r', '2'), odd('s', 1.5), odd('t', 3)]),
     )
-    expect(read.rejected).toBe(0)
+    expect(read.problems).toEqual([])
     expect(read.programs.map((b) => b.program.colorFamily)).toEqual([null, null, null, null, 3])
   })
 
@@ -431,7 +460,7 @@ describe('training programs in the backup', () => {
       exportedAt: 0,
       runs: [],
     })
-    expect(parseBackup(text)).toEqual({ runs: [], programs: [], rejected: 0 })
+    expect(parseBackup(text)).toEqual({ runs: [], programs: [], problems: [] })
   })
 
   it('refuses a file whose programs are not a list', () => {
@@ -461,14 +490,55 @@ describe('training programs in the backup', () => {
       ]),
     )
     expect(parsed.programs.map((p) => p.program.id)).toEqual(['good'])
-    expect(parsed.rejected).toBe(12)
+    expect(parsed.problems).toHaveLength(12)
+  })
+
+  it('names each program it leaves out and says why (#281)', () => {
+    const b = bundle('x')
+    const { sessions, steps } = b
+    const parsed = parseBackup(
+      file([
+        { ...b, program: { ...b.program, weeks: 0 } },
+        { ...b, program: { ...b.program, name: 7 } },
+        { ...b, sessions: [{ ...sessions[0], id: '' }] },
+        { ...b, sessions: [{ ...sessions[0], type: 'sprint', title: '' }] },
+        { ...b, steps: [{ ...steps[0], kind: 'jump' }] },
+        { ...b, steps: [steps[0]] },
+        { ...b, steps: [{ ...steps[0], sessionId: 'nowhere' }] },
+        { ...b, sessions: [...sessions, ...sessions] },
+      ]),
+    )
+    const details = 'Its name, goal, number of weeks or a date is not valid.'
+    expect(parsed.problems.map((p) => [p.label, p.cause, p.reason])).toEqual([
+      ['Half', 'details', details],
+      ['Program 2 in the file', 'details', details],
+      ['Half', 'session-id', 'Session "6×400 m" in week 1 has no id.'],
+      ['Half', 'session', "A session without a title in week 1 can't be read."],
+      ['Half', 'session', 'Session "6×400 m" in week 1 has a step that can\'t be read.'],
+      ['Half', 'session', 'Session "6×400 m" in week 1 has steps that don\'t fit together.'],
+      ['Half', 'session', 'A step has no session.'],
+      ['Half', 'ids', 'It uses an id twice, or the same ids as another program in the file.'],
+    ])
+  })
+
+  it('reads a duplicate of a program whose session has no id, as the advice says (#281)', () => {
+    const b = bundle('p')
+    b.sessions[0]!.id = ''
+    for (const step of b.steps) step.sessionId = ''
+    expect(parseBackup(buildBackup([], [b], 0)).programs).toEqual([])
+    const copy = copyProgram(b, 1)
+    expect(parseBackup(buildBackup([], [copy], 0))).toEqual({
+      runs: [],
+      programs: [copy],
+      problems: [],
+    })
   })
 
   it('keeps a session without a title of its own, which is named from its steps (#143)', () => {
     const b = bundle('p')
     b.sessions[0]!.title = ''
     const parsed = parseBackup(buildBackup([], [b], 0))
-    expect(parsed.rejected).toBe(0)
+    expect(parsed.problems).toEqual([])
     expect(parsed.programs[0]!.sessions[0]!.title).toBe('')
   })
 
@@ -491,6 +561,6 @@ describe('training programs in the backup', () => {
     const sameSession = { ...bundle('q'), sessions: [{ ...bundle('q').sessions[0]!, id: 'p-s' }] }
     const parsed = parseBackup(file([first, sameProgram, sameSession]))
     expect(parsed.programs).toEqual([first])
-    expect(parsed.rejected).toBe(2)
+    expect(parsed.problems).toHaveLength(2)
   })
 })
