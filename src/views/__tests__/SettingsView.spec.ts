@@ -627,4 +627,11 @@ describe('SettingsView', () => {
       })
     })
   })
+
+  it('shows which build this is (#288)', async () => {
+    const wrapper = await open(allGood)
+    expect(wrapper.get('[data-testid="build-info"]').text()).toContain(
+      `Version ${__BUILD_INFO__.version}`,
+    )
+  })
 })

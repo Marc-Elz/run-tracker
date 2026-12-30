@@ -30,8 +30,11 @@ import { formatMinSec, parseMinSec } from '@/lib/training'
 import { formatDayMonth, formatPace } from '@/lib/format'
 import { MAP_KEY_PROVIDER, MAP_KEY_SIGNUP_URL, mapKeySource } from '@/lib/mapStyle'
 import { speak } from '@/lib/speech'
+import { formatBuildInfo } from '@/lib/buildInfo'
 import { useBackupStore } from '@/stores/backup'
 import { useRunStore } from '@/stores/run'
+
+const buildLine = formatBuildInfo(__BUILD_INFO__)
 
 type Tone = 'ok' | 'warn' | 'unknown' | 'info'
 interface Row {
@@ -560,6 +563,8 @@ const summary = computed(() => {
       <p class="hint">The file holds your full location history and is not encrypted.</p>
       <p class="hint">Import adds runs from GPX files, or a zip of them, exported by other apps.</p>
     </section>
+
+    <p class="hint build" data-testid="build-info">Version {{ buildLine }}</p>
   </main>
 </template>
 
@@ -793,6 +798,11 @@ p {
 
 .walk__suggestion .hint {
   flex: 1;
+}
+
+.build {
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .field-error {
