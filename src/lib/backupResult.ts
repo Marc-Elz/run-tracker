@@ -18,6 +18,8 @@ export interface BackupProblem {
   /** Why, in words for the user */
   reason: string
   cause: ProblemCause
+  /** Left out of a restore, but this phone already has it, so nothing is missing */
+  onPhone?: boolean
 }
 
 export type BackupResult =
@@ -83,7 +85,8 @@ const count = (problems: BackupProblem[], kind: BackupProblem['kind']) =>
 export function resultLines(result: BackupResult): string[] {
   const lines: string[] = []
   const unlinked = result.problems.filter((p) => p.cause === 'link')
-  const unreadable = result.problems.filter((p) => p.cause !== 'link')
+  // One that is on the phone anyway counts as that, not as left out
+  const unreadable = result.problems.filter((p) => p.cause !== 'link' && !p.onPhone)
   const bad = countsText(count(unreadable, 'run'), count(unreadable, 'program'))
   if (result.action === 'backup') {
     const items = countsText(result.runs, result.programs)
@@ -111,7 +114,7 @@ export function resultLines(result: BackupResult): string[] {
 
 /** What the user can do: after a backup the data is still on the phone, after a restore maybe not */
 export function problemAdvice(
-  { kind, cause }: BackupProblem,
+  { kind, cause, onPhone }: BackupProblem,
   action: BackupResult['action'],
 ): string {
   if (cause === 'link') {
@@ -120,12 +123,15 @@ export function problemAdvice(
       : 'Open the run and link it to its session again.'
   }
   if (action === 'restore') {
+    if (onPhone) {
+      return `Nothing is missing: this ${kind} is already on this phone. Only its copy in this backup is damaged, so make a new backup.`
+    }
     if (kind === 'run') {
-      return 'If it is not on this phone already, try another backup, or import the run from a GPX file.'
+      return 'Try another backup, or import the run from a GPX file.'
     }
     return cause === 'ids'
       ? 'The other program was kept. If you miss this one, make it again and link its runs with "Link runs".'
-      : 'If it is not on this phone already, try another backup, or make the program again and link its runs with "Link runs".'
+      : 'Try another backup, or make the program again and link its runs with "Link runs".'
   }
   if (kind === 'run') return 'To keep its route elsewhere, open the run and tap "Export GPX".'
   switch (cause) {

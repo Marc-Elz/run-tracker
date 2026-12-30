@@ -72,8 +72,8 @@ export interface ParsedBackup {
   problems: ParsedProblem[]
 }
 
-/** `runId` is set when the run itself was kept and only its link was dropped */
-export type ParsedProblem = BackupProblem & { runId?: string }
+/** `id` is the run's or program's own id when it can be read, to look it up on the phone */
+export type ParsedProblem = BackupProblem & { id?: string }
 
 /** The file as a whole cannot be used; the message says why in words for the user. */
 export class BackupError extends Error {}
@@ -418,6 +418,7 @@ export function readRun(
     label: runLabel(rawRun, index),
     reason,
     cause,
+    ...(isId(rawRun.id) ? { id: rawRun.id } : {}),
   })
   const leftOut = (reason: string) => ({ entry: null, problem: problem('details', reason) })
 
@@ -436,9 +437,7 @@ export function readRun(
   const badLink = sessionId !== undefined && sessionId !== null && !isId(sessionId)
   return {
     entry: { run, points: points as StoredPoint[], steps, pauses },
-    problem: badLink
-      ? { ...problem('link', "The link to its training session can't be read."), runId: run.id }
-      : null,
+    problem: badLink ? problem('link', "The link to its training session can't be read.") : null,
   }
 }
 
@@ -447,11 +446,13 @@ export function readProgram(
   raw: unknown,
   index: number,
   seen: Set<string>,
-): { bundle: ProgramBundle | null; problem: BackupProblem | null } {
+): { bundle: ProgramBundle | null; problem: ParsedProblem | null } {
   const result = toBundle(raw, seen)
   if (!('reason' in result)) return { bundle: result, problem: null }
-  const label = programLabel(isObject(raw) ? raw.program : undefined, index)
-  return { bundle: null, problem: { kind: 'program', label, ...result } }
+  const program = isObject(raw) && isObject(raw.program) ? raw.program : {}
+  const label = programLabel(program, index)
+  const id = isId(program.id) ? { id: program.id } : {}
+  return { bundle: null, problem: { kind: 'program', label, ...result, ...id } }
 }
 
 /**

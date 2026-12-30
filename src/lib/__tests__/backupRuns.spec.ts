@@ -87,6 +87,7 @@ function repos() {
     listPrograms: () => training.listPrograms(),
     exportPrograms: () => training.exportPrograms(),
     importProgram: training.importProgram,
+    getProgram: training.getProgram,
   })
 }
 
@@ -391,6 +392,50 @@ describe('backup and restore of runs', () => {
       const { problems } = await backUpRuns(repo, 0)
       expect(JSON.parse(share.shared.text).programs).toHaveLength(1)
       expect(problems).toMatchObject([{ kind: 'program', label: 'Half', cause: 'session-id' }])
+    })
+
+    it('says a left-out item is on this phone when it is, and counts it there', async () => {
+      const target = repos()
+      const program = {
+        id: 'p',
+        name: 'Walk to work',
+        goal: null,
+        weeks: 1,
+        startDate: null,
+        colorFamily: 2 as const,
+        createdAt: 1,
+        updatedAt: 1,
+      }
+      const session = {
+        id: '',
+        programId: 'p',
+        week: 1,
+        position: 0,
+        type: 'easy' as const,
+        title: 'Walk to work',
+        notes: null,
+      }
+      const text = buildBackup(
+        [{ run: finished('a', 1), points: [badPoint] }],
+        [{ program, sessions: [session], steps: [] }],
+        0,
+      )
+      // A phone without them: left out
+      const empty = await restoreRuns(repos(), text)
+      expect(empty).toMatchObject({ skipped: 0, programsSkipped: 0 })
+      expect(empty.problems.map((p) => p.onPhone)).toEqual([undefined, undefined])
+
+      // The phone the backup came from, its session repaired since (#277)
+      await target.importRun(finished('a', 1), [point(1)])
+      await target.training.createProgram(program)
+      await target.training.saveSession({ ...session, id: 's' })
+      const result = await restoreRuns(target, text)
+      expect(result).toMatchObject({ added: 0, skipped: 1, programsAdded: 0, programsSkipped: 1 })
+      expect(result.problems).toMatchObject([
+        { kind: 'run', onPhone: true },
+        { kind: 'program', cause: 'session-id', onPhone: true },
+      ])
+      expect(await target.training.getSession('s')).not.toBeNull()
     })
 
     it('names a restored run that lost its link, but not one that was already here', async () => {

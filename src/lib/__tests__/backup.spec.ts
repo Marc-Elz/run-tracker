@@ -116,7 +116,7 @@ describe('buildBackup and parseBackup', () => {
     const parsed = parseBackup(text)
     expect(parsed).toMatchObject({ runs: [entry], programs: [] })
     expect(parsed.problems).toEqual([
-      expect.objectContaining({ kind: 'run', cause: 'link', runId: 'a' }),
+      expect.objectContaining({ kind: 'run', cause: 'link', id: 'a' }),
     ])
   })
 

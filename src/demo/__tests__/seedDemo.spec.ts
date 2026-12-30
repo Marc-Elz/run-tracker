@@ -18,6 +18,8 @@ function repos() {
     target: {
       importRun: run.importRun,
       importProgram: training.importProgram,
+      getRun: run.getRun,
+      getProgram: training.getProgram,
     },
   }
 }

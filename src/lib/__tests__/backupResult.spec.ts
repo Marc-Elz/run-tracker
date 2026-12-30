@@ -27,6 +27,23 @@ describe('resultLines (#281)', () => {
     expect(resultLines({ ...result, added: 0, problems: [] })[0]).toBe('Restored: nothing')
   })
 
+  it('does not call an item left out when this phone has it', () => {
+    const there = { ...problem('program', 'session-id'), onPhone: true }
+    const result = {
+      action: 'restore' as const,
+      added: 0,
+      skipped: 36,
+      programsAdded: 0,
+      programsSkipped: 3,
+      problems: [there],
+    }
+    expect(resultLines(result)).toEqual([
+      'Restored: nothing',
+      'Already on this phone: 36 runs, 3 programs',
+    ])
+    expect(problemAdvice(there, 'restore')).toMatch(/^Nothing is missing: this program is already/)
+  })
+
   it('says a damaged item is in the backup but cannot be restored from it', () => {
     const result = { action: 'backup' as const, runs: 37, programs: 2, savedAs: 'b.json' }
     expect(resultLines({ ...result, problems: [] })).toEqual([

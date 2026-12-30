@@ -39,6 +39,9 @@ export interface BackupTarget {
     pauses: RunPause[],
   ): Promise<boolean>
   importProgram(bundle: ProgramBundle): Promise<ImportOutcome>
+  /** Whether an item the file can't give is on this phone anyway */
+  getRun(id: string): Promise<RunRecord | null>
+  getProgram(id: string): Promise<TrainingProgram | null>
 }
 
 export interface RestoreResult {
@@ -209,8 +212,22 @@ export async function restoreRuns(
     onProgress?.(added + skipped, parsed.runs.length)
   }
   // A run that was already here keeps the link it has, whatever the file says
-  const problems = parsed.problems
-    .filter((p) => p.runId === undefined || !skippedIds.has(p.runId))
-    .map(({ kind, label, reason, cause }) => ({ kind, label, reason, cause }))
+  const problems: BackupProblem[] = []
+  for (const { id, ...problem } of parsed.problems) {
+    if (problem.cause === 'link') {
+      if (id === undefined || !skippedIds.has(id)) problems.push(problem)
+      continue
+    }
+    const isRun = problem.kind === 'run'
+    const found =
+      id === undefined ? null : await (isRun ? target.getRun(id) : target.getProgram(id))
+    if (found === null) {
+      problems.push(problem)
+      continue
+    }
+    problems.push({ ...problem, onPhone: true })
+    if (isRun) skipped++
+    else programsSkipped++
+  }
   return { added, skipped, programsAdded, programsSkipped, problems: [...problems, ...clashes] }
 }

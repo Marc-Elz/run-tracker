@@ -34,6 +34,8 @@ export const useBackupStore = defineStore('backup', () => {
     listPrograms: () => training.listPrograms(),
     exportPrograms: () => training.exportPrograms(),
     importProgram: (bundle) => training.importProgram(bundle),
+    getRun: (id) => run.getRun(id),
+    getProgram: (id) => training.getProgram(id),
   }
   const busy = ref(false)
   // Progress, errors and the import result; a finished backup or restore is in `result`
