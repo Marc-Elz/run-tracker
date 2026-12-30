@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { problemAdvice, resultLines, type BackupProblem, type ProblemCause } from '../backupResult'
+import {
+  inFixOrder,
+  problemAdvice,
+  resultLines,
+  type BackupProblem,
+  type ProblemCause,
+} from '../backupResult'
 
 const problem = (kind: BackupProblem['kind'], cause: ProblemCause): BackupProblem => ({
   kind,
@@ -66,6 +72,11 @@ describe('resultLines (#281)', () => {
       "In the file, but can't be restored from it: 1 run, 1 program, 1 session",
     ])
   })
+})
+
+it('lists a left-out session before the runs that lost their link to it (#281)', () => {
+  const problems = [problem('run', 'link'), problem('session', 'session-id')]
+  expect(inFixOrder(problems).map((p) => p.kind)).toEqual(['session', 'run'])
 })
 
 describe('problemAdvice (#281)', () => {
