@@ -5,6 +5,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryRunRepository } from '@/lib/db/memoryRunRepository'
 import type { RunRecord } from '@/lib/db/runRepository'
 import { buildBackup } from '@/lib/backup'
+import { useBackupStore } from '@/stores/backup'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
 import type { TrackingStatus } from '@/lib/trackingStatus'
@@ -522,11 +523,54 @@ describe('SettingsView', () => {
         0,
       )
       await pick(wrapper, text)
-      expect(wrapper.text()).toContain('Restored 1 run, 1 already on this phone')
+      expect(wrapper.text()).toContain('Restored: 1 run')
+      expect(wrapper.text()).toContain('Already on this phone: 1 run')
       expect((await run.listFinished()).map((r) => r.id).sort()).toEqual(['a', 'b'])
       expect(await run.loadPoints('b')).toHaveLength(1)
       // The new run now allows a backup
       expect(button(wrapper, 'Share…')!.attributes('disabled')).toBeUndefined()
+    })
+
+    describe('the result (#281)', () => {
+      const damaged = () =>
+        JSON.stringify({
+          ...JSON.parse(buildBackup([{ run: finished('b'), points: [] }], [], 0)),
+          programs: [{ program: { name: 'Half' }, sessions: [], steps: [] }],
+        })
+
+      it('names what was left out and stays across tabs until closed', async () => {
+        const first = await open(allGood)
+        await pick(first, damaged())
+        first.unmount() // the user switched tab
+        const second = await open(allGood)
+        expect(second.text()).toContain('Restored: 1 run')
+        expect(second.text()).toContain('Left out: 1 program')
+        expect(second.get('.problem').text()).toContain('Program: Half')
+        await button(second, 'Close')!.trigger('click')
+        expect(second.text()).not.toContain('Restored: 1 run')
+        expect(button(second, 'Close')).toBeUndefined()
+      })
+
+      it.each(['backup', 'restore', 'import'])('goes when the next %s starts', async (next) => {
+        const wrapper = await open(allGood)
+        await pick(wrapper, damaged())
+        expect(wrapper.find('.problem').exists()).toBe(true)
+        if (next === 'backup') await button(wrapper, 'Share…')!.trigger('click')
+        else if (next === 'restore') await pick(wrapper, '{}')
+        else await useBackupStore().importFiles([])
+        await flushPromises()
+        expect(wrapper.find('.problem').exists()).toBe(false)
+      })
+
+      it('shows only the counts when nothing went wrong', async () => {
+        const wrapper = await open(allGood)
+        await pick(wrapper, buildBackup([{ run: finished('b'), points: [] }], [], 0))
+        expect(wrapper.findAll('.result .line').map((l) => l.text())).toEqual(['Restored: 1 run'])
+        await button(wrapper, 'Share…')!.trigger('click')
+        await flushPromises()
+        expect(wrapper.findAll('.result .line').map((l) => l.text())).toEqual(['Backed up 1 run'])
+        expect(wrapper.find('.problems').exists()).toBe(false)
+      })
     })
 
     it('shows the reason and changes nothing for a file that is not a backup', async () => {

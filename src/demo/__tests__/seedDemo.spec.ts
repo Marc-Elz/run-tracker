@@ -18,6 +18,8 @@ function repos() {
     target: {
       importRun: run.importRun,
       importProgram: training.importProgram,
+      getRun: run.getRun,
+      getProgram: training.getProgram,
     },
   }
 }
@@ -70,7 +72,7 @@ describe('seedDemoFrom with the committed demo file', () => {
     const { run, training, target } = repos()
     const result = await seedDemoFrom(target, text, NOW)
 
-    expect(result).toMatchObject({ added: 12, skipped: 0, programsAdded: 2, rejected: 0 })
+    expect(result).toMatchObject({ added: 12, skipped: 0, programsAdded: 2, problems: [] })
     const runs = await run.listFinished()
     expect(runs).toHaveLength(12)
     expect(NOW - runs[0]!.startedAt).toBeLessThanOrEqual(1.5 * DAY)
