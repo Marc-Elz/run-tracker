@@ -122,7 +122,7 @@ describe('SettingsView', () => {
     const wrapper = await open(allGood)
     expect(wrapper.text()).toContain('Ready to track')
     expect(wrapper.text()).toContain('Allowed')
-    expect(wrapper.text()).toContain('Only this time') // the tip: the state itself can't tell
+    expect(wrapper.text()).not.toContain('Only this time') // Android's own dialog says it (#292)
     expect(wrapper.text()).not.toContain('all the time')
     expect(button(wrapper, 'Allow')).toBeUndefined() // nothing to fix, only the revoke links
     expect(wrapper.text()).toContain('Never sleeping apps')
@@ -132,6 +132,9 @@ describe('SettingsView', () => {
   it('offers Allow for a permission that can still be asked, and Open settings once refused', async () => {
     const wrapper = await open({ ...allGood, location: 'prompt', notifications: 'denied' })
     expect(wrapper.text()).toContain('2 things need attention')
+    expect(wrapper.text()).toContain('Action needed')
+    expect(wrapper.text()).toContain('Not allowed. Needed to record a run.')
+    expect(wrapper.text()).not.toContain('Only this time')
 
     await button(wrapper, 'Allow')!.trigger('click')
     expect(mocks.requestLocationPermission).toHaveBeenCalledOnce()
@@ -175,25 +178,18 @@ describe('SettingsView', () => {
     expect(wrapper.text()).toContain('Could not check')
     expect(wrapper.text()).toContain('Some settings could not be checked')
     // only the other rows (location, battery) have their settings link
-    expect(permissionButtons(wrapper).map((b) => b.text())).toEqual([
-      'Revoke in settings',
-      'Change in settings',
-    ])
+    expect(permissionButtons(wrapper).map((b) => b.text())).toEqual(['Revoke', 'Change'])
   })
 
   it('lets you open the system pages to revoke or change what is granted', async () => {
     const wrapper = await open(allGood)
-    expect(permissionButtons(wrapper).map((b) => b.text())).toEqual([
-      'Revoke in settings',
-      'Revoke in settings',
-      'Change in settings',
-    ])
+    expect(permissionButtons(wrapper).map((b) => b.text())).toEqual(['Revoke', 'Revoke', 'Change'])
 
     await permissionButtons(wrapper)[0]!.trigger('click')
     await permissionButtons(wrapper)[1]!.trigger('click')
     expect(mocks.openAppSettings).toHaveBeenCalledTimes(2)
 
-    await button(wrapper, 'Change in settings')!.trigger('click')
+    await button(wrapper, 'Change')!.trigger('click')
     expect(mocks.openBatterySettings).toHaveBeenCalledOnce()
   })
 
