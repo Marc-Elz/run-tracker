@@ -51,7 +51,7 @@ export interface RestoreResult {
   programsAdded: number
   programsSkipped: number
   /**
-   * Runs and programs left out (malformed, or a program whose ids clash with others here), and
+   * Runs, programs and sessions left out (malformed, or a program whose ids clash with others here), and
    * runs restored without their session link
    */
   problems: BackupProblem[]
@@ -95,8 +95,7 @@ export async function* backupPieces(
   const seen = new Set<string>()
   for (const [i, bundle] of (await source.exportPrograms()).entries()) {
     const piece = backupProgramPiece(bundle, i)
-    const { problem } = readProgram(readBack(piece), i, seen)
-    if (problem) onProblem?.(problem)
+    for (const problem of readProgram(readBack(piece), i, seen).problems) onProblem?.(problem)
     yield piece
   }
   yield BACKUP_FOOTER
@@ -184,11 +183,13 @@ export async function restoreRuns(
 ): Promise<RestoreResult> {
   const parsed = parseBackup(text)
   const clashes: BackupProblem[] = []
+  const outcomes = new Map<string, ImportOutcome>()
   // Programs first, so the session a run is linked to is there when the run comes in
   let programsAdded = 0
   let programsSkipped = 0
   for (const bundle of parsed.programs) {
     const outcome = await target.importProgram(bundle)
+    outcomes.set(bundle.program.id, outcome)
     if (outcome === 'added') programsAdded++
     else if (outcome === 'exists') programsSkipped++
     else {
@@ -216,6 +217,15 @@ export async function restoreRuns(
   for (const { id, ...problem } of parsed.problems) {
     if (problem.cause === 'link') {
       if (id === undefined || !skippedIds.has(id)) problems.push(problem)
+      continue
+    }
+    if (problem.kind === 'session') {
+      // Only matters for its program: untouched when it was already here, and when the whole
+      // program clashed that is already named
+      const outcome = id === undefined ? undefined : outcomes.get(id)
+      if (outcome !== 'clash') {
+        problems.push(outcome === 'exists' ? { ...problem, onPhone: true } : problem)
+      }
       continue
     }
     const isRun = problem.kind === 'run'
