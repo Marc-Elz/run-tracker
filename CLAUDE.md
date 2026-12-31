@@ -19,6 +19,7 @@ Background, decisions and open questions: `context.md` (read it when a task need
 - `npm run android:run:dev` same, but installs the dev copy ("Run Tracker DEV", `com.runtracker.app.dev`) next to the normal app, with its own empty database (#184). Use it for PR builds so the copy being tested stays on the phone. In Android Studio pick the `liveDebug`, `devDebug` or `featDebug` build variant.
 - `npm run android:run:feat` same, for a third copy ("Run Tracker FEAT", `com.runtracker.app.feat`, violet icon) with its own database (#212). Use it instead of DEV for a branch that changes the database schema, or isn't ready for the DEV mix: once a newer schema has run, an older build can't open that database, so testing a migration in DEV would mean wiping DEV's data. Don't record in two copies at once.
 - `npm run android:release` builds the signed release APK (`release/run-tracker-<version>.apk`, no map key) on a PC with the release key; steps in README "Build a release" (#180). I build and publish releases myself (denied for Claude in `.claude/settings.json`).
+- `npm run phone:status` shows which commit each app copy on the connected phone was built from, and whether its code differs from `origin/main` (#288). Read-only.
 - `npm run doctor` checks this PC (Node, git, gh, Android SDK/Java/adb, phone, Docker)
 - New or unfamiliar PC: use the `startup-runtracker` skill
 
