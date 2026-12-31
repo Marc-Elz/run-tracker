@@ -24,6 +24,7 @@ Show me, briefly:
 - current branch and whether it is ahead/behind its remote
 - uncommitted changes
 - open PRs (`gh pr list`) and which are stacked on which (check each PR's base branch). Merge order matters for stacked PRs.
+- what is on my phone: `npm run phone:status` (which commit each app copy has, and whether it differs from `main`). It also lists the open PRs. If no phone is connected, say so in one line and go on.
 - issues with the `decision` label that are still open
 - the next open issue by the Project board's Priority field (P0 first, see `CLAUDE.md`), skipping `blocked` ones and ones that depend on an undecided `decision` issue
 

@@ -491,6 +491,58 @@ export function readProgram(
 }
 
 /**
+ * One run of the file, `index` being its place in it. A run that can't be read is null with the
+ * problem; one whose session link is unusable is kept without it, and has a problem too.
+ */
+export function readRun(
+  raw: unknown,
+  index: number,
+): { entry: BackupRun | null; problem: ParsedProblem | null } {
+  const entry = isObject(raw) ? raw : {}
+  const rawRun = isObject(entry.run) ? entry.run : {}
+  const problem = (cause: ProblemCause, reason: string): ParsedProblem => ({
+    kind: 'run',
+    label: runLabel(rawRun, index),
+    reason,
+    cause,
+    ...(isId(rawRun.id) ? { id: rawRun.id } : {}),
+  })
+  const leftOut = (reason: string) => ({ entry: null, problem: problem('details', reason) })
+
+  const run = rawRun.status === 'finished' ? toRun(rawRun) : null
+  if (run === null) return leftOut('Its name, date, time or distance is not valid.')
+  const points = Array.isArray(entry.points) ? entry.points.map(toPoint) : null
+  if (points === null || points.some((p) => p === null)) {
+    return leftOut("Its GPS track can't be read.")
+  }
+  const steps = toPositioned(entry.steps, toRunStep)
+  if (steps === null) return leftOut("Its training steps can't be read.")
+  const pauses = toPositioned(entry.pauses, toRunPause)
+  if (pauses === null) return leftOut("Its auto-pauses can't be read.")
+
+  const { sessionId } = rawRun
+  const badLink = sessionId !== undefined && sessionId !== null && !isId(sessionId)
+  return {
+    entry: { run, points: points as StoredPoint[], steps, pauses },
+    problem: badLink ? problem('link', "The link to its training session can't be read.") : null,
+  }
+}
+
+/** One program of the file, like `readRun`; `seen` as in `toBundle` */
+export function readProgram(
+  raw: unknown,
+  index: number,
+  seen: Set<string>,
+): { bundle: ProgramBundle | null; problem: ParsedProblem | null } {
+  const result = toBundle(raw, seen)
+  if (!('reason' in result)) return { bundle: result, problem: null }
+  const program = isObject(raw) && isObject(raw.program) ? raw.program : {}
+  const label = programLabel(program, index)
+  const id = isId(program.id) ? { id: program.id } : {}
+  return { bundle: null, problem: { kind: 'program', label, ...result, ...id } }
+}
+
+/**
  * Read a backup file. Throws `BackupError` when the file as a whole is not usable (not JSON, not
  * ours, from a newer app, or holding a run that never finished); a single malformed run,
  * program or session is left out and named instead. Nothing is written here.

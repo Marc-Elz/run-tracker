@@ -132,6 +132,8 @@ npm run android:run    # build web app, sync to Android, install and launch on a
 npm run android:open   # or open the project in Android Studio
 ```
 
+`npm run phone:status` shows which commit each copy of the app on the phone was built from and whether it differs from `main`. Settings shows the same commit at the bottom.
+
 Run `npm run android:sync` after changing web code or installing Capacitor plugins.
 
 ## Build a release

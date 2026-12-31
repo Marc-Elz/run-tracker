@@ -30,9 +30,12 @@ import { formatMinSec, parseMinSec } from '@/lib/training'
 import { formatDayMonth, formatPace } from '@/lib/format'
 import { MAP_KEY_PROVIDER, MAP_KEY_SIGNUP_URL, mapKeySource } from '@/lib/mapStyle'
 import { speak } from '@/lib/speech'
+import { formatBuildInfo } from '@/lib/buildInfo'
 import BackupResult from '@/components/BackupResult.vue'
 import { useBackupStore } from '@/stores/backup'
 import { useRunStore } from '@/stores/run'
+
+const buildLine = formatBuildInfo(__BUILD_INFO__)
 
 type Tone = 'ok' | 'warn' | 'unknown' | 'info'
 interface Row {
@@ -124,9 +127,6 @@ function importGpx(event: Event) {
 
 const SAMSUNG_HINT =
   'On Samsung, also add Run Tracker under Settings › Battery › Background usage limits › Never sleeping apps.'
-// Android reports "Only this time" and "While using the app" alike, so this can't be checked
-const LOCATION_HINT =
-  'When asked, choose “While using the app”. “Only this time” is asked again next run.'
 
 const rows = computed<Row[]>(() => {
   const s = status.value
@@ -165,8 +165,7 @@ const rows = computed<Row[]>(() => {
           title: 'Location',
           tone: 'ok',
           text: 'Allowed',
-          hint: LOCATION_HINT,
-          secondary: { label: 'Revoke in settings', run: openAppSettings },
+          secondary: { label: 'Revoke', run: openAppSettings },
         }
       : s.location === 'unknown'
         ? {
@@ -174,14 +173,12 @@ const rows = computed<Row[]>(() => {
             title: 'Location',
             tone: 'unknown',
             text: unknownText,
-            hint: LOCATION_HINT,
           }
         : {
             key: 'location',
             title: 'Location',
             tone: 'warn',
             text: 'Not allowed. Needed to record a run.',
-            hint: LOCATION_HINT,
             action: permissionAction(requestLocationPermission, s.location),
           }
 
@@ -192,7 +189,7 @@ const rows = computed<Row[]>(() => {
           title: 'Notifications',
           tone: 'ok',
           text: 'Allowed',
-          secondary: { label: 'Revoke in settings', run: openAppSettings },
+          secondary: { label: 'Revoke', run: openAppSettings },
         }
       : s.notifications === 'unknown'
         ? { key: 'notifications', title: 'Notifications', tone: 'unknown', text: unknownText }
@@ -212,7 +209,7 @@ const rows = computed<Row[]>(() => {
           tone: 'ok',
           text: 'Unrestricted',
           hint: SAMSUNG_HINT,
-          secondary: { label: 'Change in settings', run: openBatterySettings },
+          secondary: { label: 'Change', run: openBatterySettings },
         }
       : s.battery === 'unknown'
         ? {
@@ -318,21 +315,23 @@ const summary = computed(() => {
 
     <section v-for="row in rows" :key="row.key" class="row" :data-tone="row.tone">
       <div class="row__head">
-        <h2>{{ row.title }}</h2>
-        <span v-if="row.tone === 'ok'" class="badge badge--ok">OK</span>
-        <span v-else-if="row.tone === 'warn'" class="badge badge--warn">Action needed</span>
+        <div>
+          <h2>{{ row.title }}</h2>
+          <p v-if="row.tone !== 'warn'" class="row__status">{{ row.text }}</p>
+        </div>
+        <span v-if="row.tone === 'warn'" class="badge badge--warn">Action needed</span>
+        <button
+          v-if="row.secondary"
+          class="btn btn--quiet btn--small"
+          :disabled="busy !== null"
+          @click="act(row, row.secondary)"
+        >
+          {{ row.secondary.label }}
+        </button>
       </div>
-      <p>{{ row.text }}</p>
+      <p v-if="row.tone === 'warn'">{{ row.text }}</p>
       <button v-if="row.action" class="btn" :disabled="busy !== null" @click="act(row, row.action)">
         {{ row.action.label }}
-      </button>
-      <button
-        v-if="row.secondary"
-        class="btn btn--quiet"
-        :disabled="busy !== null"
-        @click="act(row, row.secondary)"
-      >
-        {{ row.secondary.label }}
       </button>
       <p v-if="row.hint" class="hint">{{ row.hint }}</p>
     </section>
@@ -562,6 +561,8 @@ const summary = computed(() => {
       <p class="hint">The file holds your full location history and is not encrypted.</p>
       <p class="hint">Import adds runs from GPX files, or a zip of them, exported by other apps.</p>
     </section>
+
+    <p class="hint build" data-testid="build-info">Version {{ buildLine }}</p>
   </main>
 </template>
 
@@ -611,7 +612,16 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.75rem;
+}
+
+.row__status {
+  font-size: 0.9rem;
+  color: #9aa5b1;
+}
+
+.row[data-tone='ok'] .row__status {
+  color: #4cc38a;
 }
 
 h2 {
@@ -629,11 +639,6 @@ p {
   border-radius: 999px;
   font-size: 0.8rem;
   font-weight: 700;
-}
-
-.badge--ok {
-  background: #1f9d55;
-  color: #fff;
 }
 
 .badge--warn {
@@ -662,6 +667,15 @@ p {
   border: 2px solid #3b4652;
   color: #c5ced8;
   font-size: 1rem;
+}
+
+/* Sits beside a card's title; 2.75rem (44px) is still easy to tap */
+.btn--small {
+  flex: none;
+  min-height: 2.75rem;
+  padding: 0 0.7rem;
+  border-radius: 0.75rem;
+  font-size: 0.85rem;
 }
 
 /* Save takes the room, Share sits beside it */
@@ -795,6 +809,11 @@ p {
 
 .walk__suggestion .hint {
   flex: 1;
+}
+
+.build {
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .field-error {
