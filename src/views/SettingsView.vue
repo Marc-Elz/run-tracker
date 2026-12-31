@@ -31,6 +31,7 @@ import { formatDayMonth, formatPace } from '@/lib/format'
 import { MAP_KEY_PROVIDER, MAP_KEY_SIGNUP_URL, mapKeySource } from '@/lib/mapStyle'
 import { speak } from '@/lib/speech'
 import { formatBuildInfo } from '@/lib/buildInfo'
+import BackupResult from '@/components/BackupResult.vue'
 import { useBackupStore } from '@/stores/backup'
 import { useRunStore } from '@/stores/run'
 
@@ -560,6 +561,7 @@ const summary = computed(() => {
       <p v-if="backup.runActive" class="hint">Finish or stop your run first.</p>
       <p v-else-if="backup.nothingToBackUp" class="hint">Nothing to back up yet.</p>
       <p v-if="backup.message" class="status" role="status">{{ backup.message }}</p>
+      <BackupResult v-if="backup.result" :result="backup.result" @close="backup.clearResult()" />
       <p class="hint">The file holds your full location history and is not encrypted.</p>
       <p class="hint">Import adds runs from GPX files, or a zip of them, exported by other apps.</p>
     </section>

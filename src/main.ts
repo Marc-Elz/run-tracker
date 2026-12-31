@@ -37,6 +37,8 @@ async function boot() {
       await seedDemo({
         importRun: (r, points, steps) => runRepo.importRun(r, points, steps),
         importProgram: (bundle) => trainingRepo.importProgram(bundle),
+        getRun: (id) => runRepo.getRun(id),
+        getProgram: (id) => trainingRepo.getProgram(id),
       })
     } catch (err) {
       console.warn('[demo] could not add the sample data', err)

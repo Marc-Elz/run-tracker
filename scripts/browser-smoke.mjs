@@ -377,7 +377,7 @@ try {
     'backup holds the program with its session',
     backup.version === 2 && backup.programs.length === 1 && backup.programs[0].sessions.length === 1,
   )
-  check('Settings says what was backed up', (await page.locator('.settings').innerText()).includes('Backed up 1 run and 1 program'))
+  check('Settings says what was backed up', (await page.locator('.settings').innerText()).includes('Backed up 1 run, 1 program'))
 
   // The run is listed in History and opens from there; Delete asks first
   await page.locator('nav a', { hasText: 'History' }).click()
@@ -400,10 +400,12 @@ try {
   await page.waitForSelector('.settings')
   await page.locator(RESTORE_INPUT).setInputFiles(backupPath)
   // The program was never deleted, so it counts as already on this phone
-  await page.getByText('Restored 1 run, 1 already on this phone', { exact: true }).waitFor()
+  await page.getByText('Restored: 1 run', { exact: true }).waitFor()
+  await page.getByText('Already on this phone: 1 program', { exact: true }).waitFor()
   check('restore brings the run back', true)
   await page.locator(RESTORE_INPUT).setInputFiles(backupPath)
-  await page.getByText('Restored 0 runs, 2 already on this phone').waitFor()
+  await page.getByText('Restored: nothing', { exact: true }).waitFor()
+  await page.getByText('Already on this phone: 1 run, 1 program', { exact: true }).waitFor()
   check('restoring the same file again adds nothing', true)
   await page.locator('nav a', { hasText: 'History' }).click()
   await page.waitForSelector('.history .row')

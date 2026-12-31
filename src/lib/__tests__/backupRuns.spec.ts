@@ -87,6 +87,7 @@ function repos() {
     listPrograms: () => training.listPrograms(),
     exportPrograms: () => training.exportPrograms(),
     importProgram: training.importProgram,
+    getProgram: training.getProgram,
   })
 }
 
@@ -156,7 +157,13 @@ describe('backup and restore of runs', () => {
         'run-tracker-backup-2026-10-28-1200.json',
         first.prepared!.uri,
       )
-      expect(second).toEqual({ runs: 2, programs: 0, prepared: first.prepared, savedAs: null })
+      expect(second).toEqual({
+        runs: 2,
+        programs: 0,
+        prepared: first.prepared,
+        savedAs: null,
+        problems: [],
+      })
     })
 
     it('builds it again after a run was added, deleted or renamed, or on another day', async () => {
@@ -250,7 +257,13 @@ describe('backup and restore of runs', () => {
     it('saves nothing when there is nothing to back up', async () => {
       downloads.native = true
       const outcome = await backUpRuns(repos(), day, undefined, null, 'downloads')
-      expect(outcome).toEqual({ runs: 0, programs: 0, prepared: null, savedAs: null })
+      expect(outcome).toEqual({
+        runs: 0,
+        programs: 0,
+        prepared: null,
+        savedAs: null,
+        problems: [],
+      })
       expect(downloads.save).not.toHaveBeenCalled()
     })
 
@@ -308,14 +321,14 @@ describe('backup and restore of runs', () => {
       skipped: 0,
       programsAdded: 0,
       programsSkipped: 0,
-      rejected: 0,
+      problems: [],
     })
     expect(seen).toEqual([[1, 1]])
     expect(await target.getRun('a')).toEqual(await source.getRun('a'))
     expect(await target.loadPoints('a')).toEqual(await source.loadPoints('a'))
     expect(await target.loadRunSteps('a')).toEqual(steps)
     expect(await target.loadPauses('a')).toEqual(pauses)
-    expect(await restoreRuns(target, text)).toMatchObject({ added: 0, skipped: 1, rejected: 0 })
+    expect(await restoreRuns(target, text)).toMatchObject({ added: 0, skipped: 1, problems: [] })
     expect(await target.listFinished()).toHaveLength(1)
   })
 
@@ -329,8 +342,109 @@ describe('backup and restore of runs', () => {
       [],
       0,
     )
-    expect(await restoreRuns(target, text)).toMatchObject({ added: 1, skipped: 1, rejected: 0 })
+    expect(await restoreRuns(target, text)).toMatchObject({ added: 1, skipped: 1, problems: [] })
     expect((await target.getRun('a'))?.name).toBe('first')
+  })
+
+  describe('what a restore could not read back (#281)', () => {
+    const badPoint = { ...point(1), lat: 123 }
+
+    it.each(['share', 'downloads'] as const)(
+      'still writes a damaged run, names it, and names it again when the file is reused (%s)',
+      async (to) => {
+        downloads.native = to === 'downloads'
+        const repo = repos()
+        await repo.importRun(finished('ok', 1), [point(1)])
+        await repo.importRun({ ...finished('bad', 2), name: 'Haren' }, [badPoint])
+        const first = await backUpRuns(repo, 0, undefined, null, to)
+        expect(JSON.parse(share.shared.text).runs).toHaveLength(2)
+        expect(first.runs).toBe(2)
+        expect(first.problems).toMatchObject([{ kind: 'run', cause: 'details' }])
+        expect(first.problems[0]!.label).toContain('Haren')
+        const again = await backUpRuns(repo, 0, undefined, first.prepared, to)
+        expect(again.prepared).toBe(first.prepared)
+        expect(again.problems).toEqual(first.problems)
+      },
+    )
+
+    it('names a program with a bad session, still in the file', async () => {
+      const repo = repos()
+      await repo.importRun(finished('ok', 1), [])
+      await repo.training.createProgram({
+        id: 'p',
+        name: 'Half',
+        goal: null,
+        weeks: 4,
+        startDate: null,
+        colorFamily: 2,
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      await repo.training.saveSession({
+        id: '',
+        programId: 'p',
+        week: 1,
+        position: 0,
+        type: 'easy',
+        title: 'Easy',
+        notes: null,
+      })
+      const { problems } = await backUpRuns(repo, 0)
+      expect(JSON.parse(share.shared.text).programs).toHaveLength(1)
+      expect(problems).toMatchObject([{ kind: 'program', label: 'Half', cause: 'session-id' }])
+    })
+
+    it('says a left-out item is on this phone when it is, and counts it there', async () => {
+      const target = repos()
+      const program = {
+        id: 'p',
+        name: 'Walk to work',
+        goal: null,
+        weeks: 1,
+        startDate: null,
+        colorFamily: 2 as const,
+        createdAt: 1,
+        updatedAt: 1,
+      }
+      const session = {
+        id: '',
+        programId: 'p',
+        week: 1,
+        position: 0,
+        type: 'easy' as const,
+        title: 'Walk to work',
+        notes: null,
+      }
+      const text = buildBackup(
+        [{ run: finished('a', 1), points: [badPoint] }],
+        [{ program, sessions: [session], steps: [] }],
+        0,
+      )
+      // A phone without them: left out
+      const empty = await restoreRuns(repos(), text)
+      expect(empty).toMatchObject({ skipped: 0, programsSkipped: 0 })
+      expect(empty.problems.map((p) => p.onPhone)).toEqual([undefined, undefined])
+
+      // The phone the backup came from, its session repaired since (#277)
+      await target.importRun(finished('a', 1), [point(1)])
+      await target.training.createProgram(program)
+      await target.training.saveSession({ ...session, id: 's' })
+      const result = await restoreRuns(target, text)
+      expect(result).toMatchObject({ added: 0, skipped: 1, programsAdded: 0, programsSkipped: 1 })
+      expect(result.problems).toMatchObject([
+        { kind: 'run', onPhone: true },
+        { kind: 'program', cause: 'session-id', onPhone: true },
+      ])
+      expect(await target.training.getSession('s')).not.toBeNull()
+    })
+
+    it('names a restored run that lost its link, but not one that was already here', async () => {
+      const text = buildBackup([{ run: { ...finished('a', 1), sessionId: '' }, points: [] }], [], 0)
+      const target = repos()
+      const first = await restoreRuns(target, text)
+      expect(first).toMatchObject({ added: 1, problems: [{ kind: 'run', cause: 'link' }] })
+      expect(await restoreRuns(target, text)).toMatchObject({ skipped: 1, problems: [] })
+    })
   })
 
   it('writes nothing when the file is unusable', async () => {
@@ -412,7 +526,7 @@ describe('backup and restore of runs', () => {
         skipped: 0,
         programsAdded: 1,
         programsSkipped: 0,
-        rejected: 0,
+        problems: [],
       })
       expect(await target.training.exportPrograms()).toEqual(await source.training.exportPrograms())
       expect(await restoreRuns(target, text)).toMatchObject({
@@ -439,7 +553,7 @@ describe('backup and restore of runs', () => {
       expect(await target.doneSessionIds()).toEqual(['s'])
     })
 
-    it('counts a program whose ids clash with another one here as rejected, and restores the rest', async () => {
+    it('names a program whose ids clash with another one here, and restores the rest', async () => {
       const target = repos()
       await target.training.createProgram(program('mine'))
       await target.training.saveSession(session('s', 'mine'))
@@ -449,7 +563,10 @@ describe('backup and restore of runs', () => {
         { program: program('good'), sessions: [], steps: [] },
       ]
       const result = await restoreRuns(target, buildBackup([], programs, 0))
-      expect(result).toMatchObject({ programsAdded: 1, rejected: 1 })
+      expect(result).toMatchObject({
+        programsAdded: 1,
+        problems: [{ kind: 'program', label: 'Half', cause: 'ids' }],
+      })
       expect(await target.training.getProgram('good')).not.toBeNull()
       expect(await target.training.getProgram('clash')).toBeNull()
       expect((await target.training.getSession('s'))!.programId).toBe('mine')
