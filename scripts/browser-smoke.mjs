@@ -83,7 +83,7 @@ try {
   check('Settings shows metric units', settings.includes('Metric (km, min/km)'))
   check(
     'Settings has no permission buttons in the browser',
-    (await page.locator('.settings .row:not(.cues):not(.auto-pause):not(.run-period):not(.map-key):not(.backup) button').count()) === 0,
+    (await page.locator('.settings .row:not(.cues):not(.coaching):not(.auto-pause):not(.run-period):not(.map-key):not(.backup) button').count()) === 0,
   )
   check(
     'Save to Downloads and Share… are disabled before the first run or program',
@@ -94,6 +94,7 @@ try {
   if (shots) await page.screenshot({ path: join(shots, 'settings.png') })
 
   // Map key (#197): shown while the field is edited, dots otherwise; cleared again so the maps below use the build key
+  await page.getByRole('button', { name: 'Change map key' }).click()
   const keyField = page.getByRole('textbox', { name: 'Map key' })
   const dots = () => keyField.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-text-security'))
   await keyField.fill('smoke-test-key')

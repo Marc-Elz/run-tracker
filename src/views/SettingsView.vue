@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useAppResume } from '@/composables/useAppResume'
+import OptionBar from '@/components/OptionBar.vue'
+import ToggleSwitch from '@/components/ToggleSwitch.vue'
 import { openAppSettings, requestLocationPermission } from '@/lib/gps'
 import { askBatteryExemption, ensureNotifications, openBatterySettings } from '@/lib/runPower'
 import { getTrackingStatus, type TrackingStatus } from '@/lib/trackingStatus'
@@ -92,6 +94,13 @@ const keyChanged = computed(() => keyDraft.value.trim() !== (mapKeySetting.value
 // doesn't give it away and a typo can still be fixed in place. It stays a text field (masked by
 // CSS, not type="password") so the phone doesn't offer to save it as a password.
 const keyEditing = ref(false)
+// The key is set once, so its field stays closed until asked for
+const keyOpen = ref(false)
+
+function toggleKey() {
+  keyOpen.value = !keyOpen.value
+  keyDraft.value = mapKeySetting.value ?? '' // an unsaved key is dropped
+}
 
 function saveMapKey() {
   setMapKey(keyDraft.value)
@@ -231,8 +240,22 @@ const rows = computed<Row[]>(() => {
   return [location, notifications, battery, units]
 })
 
-const distanceLabel = (km: number) => (km === 0 ? 'Off' : `${km} km`)
-const timeLabel = (min: number) => (min === 0 ? 'Off' : `${min} min`)
+const DISTANCE_OPTIONS = CUE_DISTANCE_OPTIONS.map((km) => ({
+  value: km,
+  label: km === 0 ? 'Off' : `${km} km`,
+}))
+const TIME_OPTIONS = CUE_TIME_OPTIONS.map((min) => ({
+  value: min,
+  label: min === 0 ? 'Off' : `${min} min`,
+}))
+const RUN_PACE_OPTIONS = SLOWEST_RUN_PACE_OPTIONS.map((pace) => ({
+  value: pace,
+  label: formatPace(pace),
+}))
+const PERIOD_OPTIONS = PERIOD_DEFAULTS.map((period) => ({
+  value: period,
+  label: PERIOD_DEFAULT_LABELS[period],
+}))
 const testCue = () => void speak(cueText(1000, 332_000, 332))
 
 const COACHING_OPTIONS: { value: StepCoaching; label: string }[] = [
@@ -240,11 +263,11 @@ const COACHING_OPTIONS: { value: StepCoaching; label: string }[] = [
   { value: 'steps', label: 'Steps' },
   { value: 'pace', label: 'Steps + pace' },
 ]
-const coachingHint = computed(() =>
-  stepCoaching.value === 'pace'
-    ? 'Spoken steps and a vibration, plus "Faster" or "Slower" when you stay off a step\'s target pace ("Walk faster" or "Walk slower" on a walk step). A step without a pace only hears it when slower than its slowest pace.'
-    : 'Spoken steps, warnings and a vibration in a training session.',
-)
+const COACHING_HINTS: Record<StepCoaching, string> = {
+  off: 'No spoken steps in a training session.',
+  steps: 'Speaks each step and vibrates when it changes.',
+  pace: 'Speaks each step, and says "Faster" or "Slower" when you are off its pace.',
+}
 
 // "Slowest walk" (#153): a typed pace, else the one suggested from recent walks
 const runStore = useRunStore()
@@ -337,72 +360,64 @@ const summary = computed(() => {
     </section>
 
     <section class="row cues" aria-labelledby="cues-title">
-      <h2 id="cues-title">Audio cues</h2>
-      <p>Spoken distance, time and pace during a run.</p>
-      <div class="choice" role="group" aria-label="Cue every distance">
-        <span class="choice__label">Every</span>
-        <button
-          v-for="km in CUE_DISTANCE_OPTIONS"
-          :key="km"
-          class="btn btn--choice"
-          :aria-pressed="cueConfig.distanceKm === km"
-          @click="setCueConfig({ ...cueConfig, distanceKm: km })"
-        >
-          {{ distanceLabel(km) }}
-        </button>
-      </div>
-      <div class="choice" role="group" aria-label="Cue every time">
-        <span class="choice__label">Every</span>
-        <button
-          v-for="min in CUE_TIME_OPTIONS"
-          :key="min"
-          class="btn btn--choice"
-          :aria-pressed="cueConfig.timeMin === min"
-          @click="setCueConfig({ ...cueConfig, timeMin: min })"
-        >
-          {{ timeLabel(min) }}
-        </button>
-      </div>
-      <div class="choice" role="group" aria-label="Training step coaching">
-        <span class="choice__label">Training steps</span>
-        <button
-          v-for="option in COACHING_OPTIONS"
-          :key="option.value"
-          class="btn btn--choice"
-          :aria-pressed="stepCoaching === option.value"
-          @click="setStepCoaching(option.value)"
-        >
-          {{ option.label }}
-        </button>
-      </div>
-      <div v-if="stepCoaching === 'pace'" class="choice" role="group" aria-label="Slowest run pace">
-        <span class="choice__label">Slowest run</span>
-        <button
-          v-for="pace in SLOWEST_RUN_PACE_OPTIONS"
-          :key="pace"
-          class="btn btn--choice"
-          :aria-pressed="slowestRunPace === pace"
-          @click="setSlowestRunPace(pace)"
-        >
-          {{ formatPace(pace) }}
-        </button>
-      </div>
-      <div v-if="stepCoaching === 'pace'" class="walk">
-        <div class="choice" role="group" aria-label="Slowest walk">
-          <span class="choice__label">Slowest walk</span>
-          <button
-            v-for="on in [false, true]"
-            :key="String(on)"
-            class="btn btn--choice"
-            :aria-pressed="slowestWalk.on === on"
-            @click="updateWalk({ on })"
-          >
-            {{ on ? 'On' : 'Off' }}
-          </button>
+      <div class="row__head">
+        <div>
+          <h2 id="cues-title">Audio cues</h2>
+          <p class="row__status">Distance, time and pace</p>
         </div>
-        <template v-if="slowestWalk.on">
-          <div class="walk__field">
+        <button class="btn btn--quiet btn--small" aria-label="Test cue" @click="testCue">
+          Test
+        </button>
+      </div>
+      <div class="field">
+        <span class="field__label">By distance, every</span>
+        <OptionBar
+          label="Cue by distance"
+          :options="DISTANCE_OPTIONS"
+          :model-value="cueConfig.distanceKm"
+          @update:model-value="setCueConfig({ ...cueConfig, distanceKm: $event })"
+        />
+      </div>
+      <div class="field">
+        <span class="field__label">By time, every</span>
+        <OptionBar
+          label="Cue by time"
+          :options="TIME_OPTIONS"
+          :model-value="cueConfig.timeMin"
+          @update:model-value="setCueConfig({ ...cueConfig, timeMin: $event })"
+        />
+      </div>
+    </section>
+
+    <section class="row coaching" aria-labelledby="coaching-title">
+      <h2 id="coaching-title">Training coaching</h2>
+      <OptionBar
+        label="Training coaching"
+        :options="COACHING_OPTIONS"
+        :model-value="stepCoaching"
+        @update:model-value="setStepCoaching"
+      />
+      <p class="hint">{{ COACHING_HINTS[stepCoaching] }}</p>
+      <div v-if="stepCoaching === 'pace'" class="slowest">
+        <div>
+          <h3>Slowest pace</h3>
+          <p class="hint">For steps without a target pace, in min/km</p>
+        </div>
+        <div class="slowest__row">
+          <span class="slowest__label">Run</span>
+          <OptionBar
+            class="slowest__control"
+            label="Slowest run pace"
+            :options="RUN_PACE_OPTIONS"
+            :model-value="slowestRunPace"
+            @update:model-value="setSlowestRunPace"
+          />
+        </div>
+        <div class="slowest__row">
+          <span class="slowest__label">Walk</span>
+          <div class="slowest__control">
             <input
+              v-if="slowestWalk.on"
               v-model="walkText"
               class="input"
               type="text"
@@ -410,17 +425,17 @@ const summary = computed(() => {
               :placeholder="suggestedWalk ? formatPace(suggestedWalk.pace) : 'min:s'"
               @change="saveWalkText"
             />
-            <span class="walk__unit">min/km</span>
-            <button
-              v-if="slowestWalk.typed !== null"
-              class="btn btn--quiet walk__clear"
-              @click="updateWalk({ typed: null })"
-            >
-              Clear
-            </button>
+            <span v-else class="hint">Off</span>
           </div>
+          <ToggleSwitch
+            label="Slowest walk"
+            :model-value="slowestWalk.on"
+            @update:model-value="updateWalk({ on: $event })"
+          />
+        </div>
+        <template v-if="slowestWalk.on">
           <p v-if="walkError" class="field-error" role="alert">{{ walkError }}</p>
-          <div v-if="suggestedWalk" class="walk__suggestion">
+          <div v-if="suggestedWalk" class="row__head">
             <p class="hint">
               Suggested {{ formatPace(suggestedWalk.pace) }}, from {{ suggestedWalk.runs }}
               {{ suggestedWalk.runs === 1 ? 'walk' : 'walks' }} since
@@ -428,7 +443,7 @@ const summary = computed(() => {
             </p>
             <button
               v-if="newerWalkSuggestion !== null"
-              class="btn btn--quiet walk__use"
+              class="btn btn--quiet btn--small"
               @click="updateWalk({ typed: newerWalkSuggestion })"
             >
               Use
@@ -437,90 +452,90 @@ const summary = computed(() => {
           <p v-else-if="noWalkSuggestion" class="hint">{{ noWalkSuggestion }}</p>
         </template>
       </div>
-      <p class="hint">{{ coachingHint }}</p>
-      <button class="btn btn--quiet" @click="testCue">Test cue</button>
     </section>
 
     <section class="row auto-pause" aria-labelledby="auto-pause-title">
-      <h2 id="auto-pause-title">Auto-pause</h2>
-      <p>
-        Pauses the run when you stop, at a crossing or a light, and carries on when you move again.
-        Says "Stop detected" and "Resumed".
-      </p>
-      <div class="choice" role="group" aria-label="Auto-pause">
-        <button
-          v-for="on in [true, false]"
-          :key="String(on)"
-          class="btn btn--choice"
-          :aria-pressed="autoPause === on"
-          @click="setAutoPause(on)"
-        >
-          {{ on ? 'On' : 'Off' }}
-        </button>
+      <div class="row__head">
+        <div>
+          <h2 id="auto-pause-title">Auto-pause</h2>
+          <p class="row__status">Pauses when you stop, carries on when you move</p>
+        </div>
+        <ToggleSwitch
+          label="Auto-pause"
+          :model-value="autoPause"
+          @update:model-value="setAutoPause"
+        />
       </div>
     </section>
 
     <section class="row run-period" aria-labelledby="run-period-title">
       <h2 id="run-period-title">History and map show the last</h2>
-      <p>
-        Older runs stay hidden until you drag the period slider; it is back to this when the app
-        starts.
-      </p>
-      <div class="choice" role="group" aria-label="History and map show the last">
-        <button
-          v-for="option in PERIOD_DEFAULTS"
-          :key="option"
-          class="btn btn--choice"
-          :aria-pressed="runPeriodDefault === option"
-          @click="setRunPeriodDefault(option)"
-        >
-          {{ PERIOD_DEFAULT_LABELS[option] }}
-        </button>
-      </div>
+      <OptionBar
+        label="History and map show the last"
+        :options="PERIOD_OPTIONS"
+        :model-value="runPeriodDefault"
+        @update:model-value="setRunPeriodDefault"
+      />
+      <p class="hint">Drag the period slider there to see older runs.</p>
     </section>
 
-    <section v-if="!demo" class="row map-key" aria-labelledby="map-key-title">
-      <h2 id="map-key-title">Map key</h2>
-      <p>
-        Maps need a {{ MAP_KEY_PROVIDER }} key. Get a free one at
-        <a :href="MAP_KEY_SIGNUP_URL" target="_blank" rel="noopener">{{ MAP_KEY_SIGNUP_URL }}</a
-        >.
-      </p>
-      <input
-        v-model="keyDraft"
-        class="input"
-        :class="{ 'input--masked': !keyEditing }"
-        type="text"
-        aria-label="Map key"
-        autocomplete="off"
-        autocapitalize="off"
-        spellcheck="false"
-        @focus="keyEditing = true"
-        @blur="keyEditing = false"
-        @keydown.enter="saveAndLeave"
-      />
-      <div class="choice">
-        <button class="btn btn--choice" :disabled="!keyChanged" @click="saveMapKey">Save</button>
+    <section
+      v-if="!demo"
+      class="row map-key"
+      :data-tone="keySource ? 'ok' : undefined"
+      aria-labelledby="map-key-title"
+    >
+      <div class="row__head">
+        <div>
+          <h2 id="map-key-title">Map key</h2>
+          <p class="row__status" data-testid="map-key-status">{{ keyStatus }}</p>
+        </div>
         <button
-          class="btn btn--quiet btn--choice"
-          :disabled="mapKeySetting === null"
-          @click="clearMapKey"
+          class="btn btn--quiet btn--small"
+          :aria-expanded="keyOpen"
+          :aria-label="keyOpen ? 'Close map key' : 'Change map key'"
+          @click="toggleKey"
         >
-          Clear
+          {{ keyOpen ? 'Close' : 'Change' }}
         </button>
       </div>
-      <p class="status" data-testid="map-key-status">{{ keyStatus }}</p>
-      <p class="hint">
-        Kept on this phone only, not in backups. Maps you open after this use the new key.
-      </p>
+      <template v-if="keyOpen">
+        <input
+          v-model="keyDraft"
+          class="input"
+          :class="{ 'input--masked': !keyEditing }"
+          type="text"
+          aria-label="Map key"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+          @focus="keyEditing = true"
+          @blur="keyEditing = false"
+          @keydown.enter="saveAndLeave"
+        />
+        <div class="pair">
+          <button class="btn btn--small" :disabled="!keyChanged" @click="saveMapKey">Save</button>
+          <button
+            class="btn btn--quiet btn--small"
+            :disabled="mapKeySetting === null"
+            @click="clearMapKey"
+          >
+            Clear
+          </button>
+        </div>
+        <p class="hint">
+          <a :href="MAP_KEY_SIGNUP_URL" target="_blank" rel="noopener"
+            >Get a free {{ MAP_KEY_PROVIDER }} key</a
+          >. It stays on this phone and is not in backups. Maps you open after this use the new key.
+        </p>
+      </template>
     </section>
 
     <section class="row backup" aria-labelledby="backup-title">
-      <h2 id="backup-title">Backup</h2>
-      <p>
-        Your runs and training programs live only on this phone. Save them to a file you can keep
-        elsewhere.
-      </p>
+      <div>
+        <h2 id="backup-title">Backup</h2>
+        <p class="row__status">Your runs and programs live only on this phone.</p>
+      </div>
       <div class="backup-actions">
         <button
           v-if="backup.downloadsAvailable"
@@ -538,28 +553,29 @@ const summary = computed(() => {
           Share…
         </button>
       </div>
-      <label class="btn btn--quiet btn--label" :aria-disabled="backup.blocked">
-        Restore from backup
-        <input
-          class="file"
-          type="file"
-          accept=".json,application/json"
-          :disabled="backup.blocked"
-          @change="restore"
-        />
-      </label>
-      <label class="btn btn--quiet btn--label" :aria-disabled="backup.blocked">
-        Import runs from GPX
-        <!-- No accept filter (#228): Android knows .gpx files only as octet-stream, so a .gpx
-             filter would hide them; the app picks out the .gpx files and zips itself -->
-        <input class="file" type="file" multiple :disabled="backup.blocked" @change="importGpx" />
-      </label>
+      <div class="pair">
+        <label class="btn btn--quiet btn--small btn--label" :aria-disabled="backup.blocked">
+          Restore
+          <input
+            class="file"
+            type="file"
+            accept=".json,application/json"
+            :disabled="backup.blocked"
+            @change="restore"
+          />
+        </label>
+        <label class="btn btn--quiet btn--small btn--label" :aria-disabled="backup.blocked">
+          Import GPX
+          <!-- No accept filter (#228): Android knows .gpx files only as octet-stream, so a .gpx
+               filter would hide them; the app picks out the .gpx files and zips itself -->
+          <input class="file" type="file" multiple :disabled="backup.blocked" @change="importGpx" />
+        </label>
+      </div>
       <p v-if="backup.runActive" class="hint">Finish or stop your run first.</p>
       <p v-else-if="backup.nothingToBackUp" class="hint">Nothing to back up yet.</p>
       <p v-if="backup.message" class="status" role="status">{{ backup.message }}</p>
       <BackupResult v-if="backup.result" :result="backup.result" @close="backup.clearResult()" />
-      <p class="hint">The file holds your full location history and is not encrypted.</p>
-      <p class="hint">Import adds runs from GPX files, or a zip of them, exported by other apps.</p>
+      <p class="hint">The backup holds your full location history and is not encrypted.</p>
     </section>
 
     <p class="hint build" data-testid="build-info">Version {{ buildLine }}</p>
@@ -681,17 +697,19 @@ p {
 /* Save takes the room, Share sits beside it */
 .backup-actions {
   display: flex;
-  gap: 0.75rem;
+  gap: 0.5rem;
 }
 
 .backup-actions .btn {
   flex: 1 1 auto;
+  min-height: 3rem;
+  padding: 0 0.75rem;
+  border-radius: 0.75rem;
+  font-size: 1rem;
 }
 
 .backup-actions .btn--quiet {
   flex: 0 0 auto;
-  min-height: 3.5rem;
-  padding: 0 1.25rem;
 }
 
 .btn--label {
@@ -724,10 +742,10 @@ p {
 .input {
   box-sizing: border-box;
   width: 100%;
-  min-height: 3.5rem;
-  padding: 0 1rem;
+  min-height: 3rem;
+  padding: 0 0.9rem;
   border: 2px solid #3b4652;
-  border-radius: 1rem;
+  border-radius: 0.875rem;
   background: #101418;
   color: #f4f6f8;
   font: inherit;
@@ -744,70 +762,58 @@ p {
   overflow-wrap: anywhere;
 }
 
-.choice {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-
-.choice__label {
-  min-width: 3.5rem;
-  color: #9aa5b1;
-}
-
-.btn--choice {
-  flex: 1;
-  min-width: 3.5rem;
-  padding: 0 0.5rem;
-}
-
-.btn--choice[aria-pressed='true'] {
-  background: #1f9d55;
-}
-
 .btn:disabled {
   opacity: 0.6;
 }
 
-.walk {
+/* A label above its option bar */
+.field {
   display: flex;
   flex-direction: column;
-  gap: 0.6rem;
+  gap: 0.35rem;
 }
 
-.walk__field,
-.walk__suggestion {
+.field__label {
+  font-size: 0.9rem;
+  color: #c5ced8;
+}
+
+.slowest {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid #3b4652;
+}
+
+h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.slowest__row {
   display: flex;
   align-items: center;
   gap: 0.75rem;
 }
 
-.walk__field .input {
-  box-sizing: border-box;
-  width: 7rem;
-  min-height: 3.5rem;
-  padding: 0 1rem;
-  border: 2px solid #3b4652;
-  border-radius: 1rem;
-  background: #101418;
-  color: #f4f6f8;
-  font: inherit;
-  font-size: 1.1rem;
-  color-scheme: dark;
+.slowest__label {
+  flex: none;
+  width: 2.5rem;
 }
 
-.walk__unit {
-  color: #9aa5b1;
+.slowest__control {
+  flex: 1;
+  min-width: 0;
 }
 
-.walk__clear,
-.walk__use {
-  margin-left: auto;
-  padding: 0 1rem;
+/* Two equal buttons side by side */
+.pair {
+  display: flex;
+  gap: 0.5rem;
 }
 
-.walk__suggestion .hint {
+.pair .btn {
   flex: 1;
 }
 

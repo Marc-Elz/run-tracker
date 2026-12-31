@@ -98,7 +98,7 @@ const allGood: TrackingStatus = { location: 'granted', notifications: 'granted',
 // The audio cue, auto-pause, period, map key and backup sections have their own buttons; these tests are about the permission rows
 const permissionButtons = (wrapper: ReturnType<typeof mount>) =>
   wrapper.findAll(
-    '.row:not(.cues):not(.auto-pause):not(.run-period):not(.map-key):not(.backup) button',
+    '.row:not(.cues):not(.coaching):not(.auto-pause):not(.run-period):not(.map-key):not(.backup) button',
   )
 
 const button = (wrapper: ReturnType<typeof mount>, label: string) =>
@@ -202,18 +202,18 @@ describe('SettingsView', () => {
 
   it('changes the cue interval and speaks a sample on Test cue', async () => {
     const wrapper = await open(null)
-    const group = wrapper.get('[aria-label="Cue every distance"]')
+    const group = wrapper.get('[aria-label="Cue by distance"]')
     const five = group.findAll('button').find((b) => b.text() === '5 km')!
     await five.trigger('click')
     expect(five.attributes('aria-pressed')).toBe('true')
-    await button(wrapper, 'Test cue')!.trigger('click')
+    await button(wrapper, 'Test')!.trigger('click')
     expect(mocks.speak).toHaveBeenCalledWith(expect.stringContaining('1 kilometre'))
   })
 
   it('offers Off / Steps / Steps + pace, and the slowest run pace only with pace (#103)', async () => {
     setStepCoaching('steps')
     const wrapper = await open(null)
-    const group = wrapper.get('[aria-label="Training step coaching"]')
+    const group = wrapper.get('[aria-label="Training coaching"]')
     expect(group.findAll('button').map((b) => b.text())).toEqual(['Off', 'Steps', 'Steps + pace'])
     expect(wrapper.find('[aria-label="Slowest run pace"]').exists()).toBe(false)
 
@@ -233,13 +233,12 @@ describe('SettingsView', () => {
   it('switches auto-pause off and on (#154)', async () => {
     setAutoPause(true)
     const wrapper = await open(null)
-    const group = wrapper.get('[aria-label="Auto-pause"]')
-    const [on, off] = group.findAll('button')
-    expect(on!.attributes('aria-pressed')).toBe('true')
-    await off!.trigger('click')
+    const toggle = wrapper.get('[role="switch"][aria-label="Auto-pause"]')
+    expect(toggle.attributes('aria-checked')).toBe('true')
+    await toggle.trigger('click')
     expect(autoPause.value).toBe(false)
-    expect(off!.attributes('aria-pressed')).toBe('true')
-    await on!.trigger('click')
+    expect(toggle.attributes('aria-checked')).toBe('false')
+    await toggle.trigger('click')
     expect(autoPause.value).toBe(true)
   })
 
@@ -300,9 +299,9 @@ describe('SettingsView', () => {
       expect(wrapper.find('[aria-label="Slowest walk pace"]').exists()).toBe(false)
       setStepCoaching('pace')
       await flushPromises()
-      const group = wrapper.get('[role="group"][aria-label="Slowest walk"]')
-      expect(group.findAll('button').map((b) => b.text())).toEqual(['Off', 'On'])
-      await group.findAll('button')[0]!.trigger('click')
+      const toggle = wrapper.get('[role="switch"][aria-label="Slowest walk"]')
+      expect(toggle.attributes('aria-checked')).toBe('true')
+      await toggle.trigger('click')
       expect(slowestWalk.value.on).toBe(false)
       expect(wrapper.find('input[aria-label="Slowest walk pace"]').exists()).toBe(false)
     })
@@ -333,9 +332,8 @@ describe('SettingsView', () => {
       expect(slowestWalk.value.typed).toBe(660)
       expect(field(wrapper).element.value).toBe('11:00')
       expect(button(wrapper, 'Use')).toBeUndefined()
-      await button(wrapper, 'Clear')!.trigger('click')
+      await field(wrapper).setValue('') // an empty field follows the suggestion again
       expect(slowestWalk.value.typed).toBeNull()
-      expect(field(wrapper).element.value).toBe('')
     })
 
     it('does not save an invalid or out-of-range pace', async () => {
@@ -353,6 +351,9 @@ describe('SettingsView', () => {
     const status = (wrapper: ReturnType<typeof mount>) =>
       wrapper.get('[data-testid="map-key-status"]').text()
 
+    const openField = (wrapper: ReturnType<typeof mount>) =>
+      wrapper.get('.map-key [aria-expanded="false"]').trigger('click')
+
     beforeEach(() => setMapKey(null))
     afterEach(() => {
       setMapKey(null)
@@ -363,6 +364,8 @@ describe('SettingsView', () => {
       vi.stubEnv('VITE_MAPTILER_KEY', '')
       const wrapper = await open(null)
       expect(status(wrapper)).toBe('No key: maps show only the route.')
+      expect(wrapper.find('input[aria-label="Map key"]').exists()).toBe(false) // closed (#294)
+      await openField(wrapper)
       expect(button(wrapper, 'Save')!.attributes('disabled')).toBeDefined()
       expect(button(wrapper, 'Clear')!.attributes('disabled')).toBeDefined()
 
@@ -386,10 +389,15 @@ describe('SettingsView', () => {
       // In the document, so focus and blur really happen
       const wrapper = mount(SettingsView, { attachTo: document.body })
       await flushPromises()
+      await openField(wrapper)
       const field = wrapper.get('input[aria-label="Map key"]')
       const input = field.element as HTMLInputElement
       const masked = () => field.classes().includes('input--masked')
-      expect(wrapper.findAll('.map-key button').map((b) => b.text())).toEqual(['Save', 'Clear'])
+      expect(wrapper.findAll('.map-key button').map((b) => b.text())).toEqual([
+        'Close',
+        'Save',
+        'Clear',
+      ])
 
       // A saved key is in the field, but as dots
       expect(input.value).toBe('abc12')
@@ -413,6 +421,16 @@ describe('SettingsView', () => {
       expect(mapKeySetting.value).toBe('abc1234')
       expect(masked()).toBe(true)
       wrapper.unmount()
+    })
+
+    it('drops an unsaved key when the field is closed (#294)', async () => {
+      const wrapper = await open(null)
+      await openField(wrapper)
+      await wrapper.get('input[aria-label="Map key"]').setValue('half-typed')
+      await button(wrapper, 'Close')!.trigger('click')
+      await openField(wrapper)
+      expect(wrapper.get<HTMLInputElement>('input[aria-label="Map key"]').element.value).toBe('')
+      expect(mapKeySetting.value).toBeNull()
     })
 
     it('says when the key built into the app is in use', async () => {
