@@ -17,6 +17,13 @@ import {
   type TrainingProgram,
 } from '@/lib/training'
 import { isColorFamily } from '@/lib/trainingColors'
+import {
+  programLabel,
+  runLabel,
+  sessionLabel,
+  type BackupProblem,
+  type ProblemCause,
+} from '@/lib/backupResult'
 
 /**
  * The backup file, version 2. One JSON object:
@@ -61,9 +68,15 @@ export interface BackupRun {
 export interface ParsedBackup {
   runs: BackupRun[]
   programs: ProgramBundle[]
-  /** Runs and programs in the file that were malformed and left out */
-  rejected: number
+  /** Runs, programs and sessions that were left out, and runs kept without their session link (#281) */
+  problems: ParsedProblem[]
 }
+
+/**
+ * `id` is the run's or program's own id when it can be read, to look it up on the phone; for a
+ * session it is the id of its program
+ */
+export type ParsedProblem = BackupProblem & { id?: string }
 
 /** The file as a whole cannot be used; the message says why in words for the user. */
 export class BackupError extends Error {}
@@ -303,11 +316,11 @@ function toSession(raw: unknown, program: ImportedProgram): ProgramSession | nul
   return checked && { id, programId, position, ...checked }
 }
 
-function toStep(raw: unknown, sessionIds: Set<string>): SessionStep | null {
+function toStep(raw: unknown, sessionId: string): SessionStep | null {
   if (!isObject(raw)) return null
-  const { id, sessionId, position, kind, targetKind, targetValue, paceMin, paceMax } = raw
+  const { id, position, kind, targetKind, targetValue, paceMin, paceMax } = raw
   const { repetitions, span } = raw
-  if (!isId(id) || typeof sessionId !== 'string' || !sessionIds.has(sessionId)) return null
+  if (!isId(id)) return null
   if (!isNumber(position) || !oneOf(STEP_KINDS, kind) || !oneOf(TARGET_KINDS, targetKind)) {
     return null
   }
@@ -326,48 +339,161 @@ function toStep(raw: unknown, sessionIds: Set<string>): SessionStep | null {
   }
 }
 
-/**
- * A program with valid sessions and steps, or null. `seen` holds the ids of the programs,
- * sessions and steps accepted so far: an id used twice in one file would make the import fail on
- * the phone, so that program is left out instead.
- */
-function toBundle(raw: unknown, seen: Set<string>): ProgramBundle | null {
-  if (!isObject(raw) || !Array.isArray(raw.sessions) || !Array.isArray(raw.steps)) return null
-  const program = toProgram(raw.program)
-  if (program === null) return null
-  const sessions = raw.sessions.map((s) => toSession(s, program))
-  if (sessions.some((s) => s === null)) return null
-  const sessionIds = new Set((sessions as ProgramSession[]).map((s) => s.id))
-  const steps = raw.steps.map((s) => toStep(s, sessionIds))
-  if (steps.some((s) => s === null)) return null
-  const bundle: ProgramBundle = {
-    program,
-    sessions: sessions as ProgramSession[],
-    steps: steps as SessionStep[],
+/** Why a program or one of its sessions is left out */
+interface Refusal {
+  cause: ProblemCause
+  reason: string
+}
+const refuse = (cause: ProblemCause, reason: string): Refusal => ({ cause, reason })
+
+/** A session with its steps in order, or why it is refused. `used`: the program's ids so far */
+function toSessionWithSteps(
+  raw: unknown,
+  rawSteps: unknown[],
+  program: ImportedProgram,
+  used: Set<string>,
+): { session: ProgramSession; steps: SessionStep[] } | Refusal {
+  if (isObject(raw) && !isId(raw.id)) return refuse('session-id', 'It has no id.')
+  const session = toSession(raw, program)
+  if (session === null) return refuse('session', 'Its title, week, type or notes are not valid.')
+  const steps = rawSteps
+    .filter((s) => isObject(s) && s.sessionId === session.id)
+    .map((s) => toStep(s, session.id))
+  if (!steps.every((s) => s !== null)) return refuse('session', "One of its steps can't be read.")
+  steps.sort((a, b) => a.position - b.position)
+  if (obeys(() => checkSteps(steps)) === null) {
+    return refuse('session', "Its steps don't fit together.")
   }
-  // Skips of sessions that are not in this program are dropped, not a reason to reject it
+  const ids = [session.id, ...steps.map((s) => s.id)]
+  if (new Set(ids).size !== ids.length || ids.some((id) => used.has(id))) {
+    return refuse('session', 'It uses an id that is used elsewhere in the program.')
+  }
+  return { session, steps }
+}
+
+/**
+ * A program with the sessions that can be read, or why it is refused as a whole. A session that
+ * can't be read is left out with its steps and skip, and goes in `leftOut` (#281); nothing is
+ * repaired. `seen` holds the ids of the programs, sessions and steps accepted so far: an id used
+ * by two programs in one file would make the import fail on the phone, so the second is refused.
+ */
+function toBundle(
+  raw: unknown,
+  seen: Set<string>,
+): { bundle: ProgramBundle; leftOut: BackupProblem[] } | Refusal {
+  if (!isObject(raw) || !Array.isArray(raw.sessions) || !Array.isArray(raw.steps)) {
+    return refuse('details', "Its sessions or steps can't be read.")
+  }
+  const program = toProgram(raw.program)
+  if (program === null) {
+    return refuse('details', 'Its name, goal, number of weeks or a date is not valid.')
+  }
+  const rawSessions: unknown[] = raw.sessions
+  const rawSteps: unknown[] = raw.steps
+  const idOf = (s: unknown) => (isObject(s) ? s.id : undefined)
+  const bundle: ProgramBundle = { program, sessions: [], steps: [] }
+  const leftOut: BackupProblem[] = []
+  const used = new Set([program.id])
+  for (const [i, rawSession] of rawSessions.entries()) {
+    // The steps of two sessions with one id can't be told apart, so neither is kept
+    const id = idOf(rawSession)
+    const shared = isId(id) && rawSessions.filter((s) => idOf(s) === id).length > 1
+    const result = shared
+      ? refuse('session', 'Another session in the program has the same id.')
+      : toSessionWithSteps(rawSession, rawSteps, program, used)
+    if ('reason' in result) {
+      leftOut.push({ kind: 'session', label: sessionLabel(rawSession, i, program.name), ...result })
+      continue
+    }
+    bundle.sessions.push(result.session)
+    bundle.steps.push(...result.steps)
+    for (const own of [result.session, ...result.steps]) used.add(own.id)
+  }
+  const sessionIds = new Set(rawSessions.map(idOf))
+  if (rawSteps.some((s) => !isObject(s) || !sessionIds.has(s.sessionId))) {
+    leftOut.push({
+      kind: 'session',
+      label: `Unknown · ${program.name}`,
+      ...refuse('session', "The file has steps of a session that isn't in it."),
+    })
+  }
+  // Skips of sessions that are not kept are dropped, not a reason to reject the program
   if (Array.isArray(raw.skipped)) {
+    const kept = new Set(bundle.sessions.map((s) => s.id))
     const skipped = [...new Set(raw.skipped)].filter(
-      (id): id is string => typeof id === 'string' && sessionIds.has(id),
+      (id): id is string => typeof id === 'string' && kept.has(id),
     )
     if (skipped.length > 0) bundle.skipped = skipped
   }
-  const ids = [program.id, ...bundle.sessions.map((s) => s.id), ...bundle.steps.map((s) => s.id)]
-  if (new Set(ids).size !== ids.length || ids.some((id) => seen.has(id))) return null
-  for (const session of bundle.sessions) {
-    const own = bundle.steps
-      .filter((s) => s.sessionId === session.id)
-      .sort((a, b) => a.position - b.position)
-    if (obeys(() => checkSteps(own)) === null) return null
+  if ([...used].some((id) => seen.has(id))) {
+    return refuse('ids', 'It uses the same ids as another program in the file.')
   }
-  for (const id of ids) seen.add(id)
-  return bundle
+  for (const id of used) seen.add(id)
+  return { bundle, leftOut }
+}
+
+/**
+ * One run of the file, `index` being its place in it. A run that can't be read is null with the
+ * problem; one whose session link is unusable is kept without it, and has a problem too.
+ */
+export function readRun(
+  raw: unknown,
+  index: number,
+): { entry: BackupRun | null; problem: ParsedProblem | null } {
+  const entry = isObject(raw) ? raw : {}
+  const rawRun = isObject(entry.run) ? entry.run : {}
+  const problem = (cause: ProblemCause, reason: string): ParsedProblem => ({
+    kind: 'run',
+    label: runLabel(rawRun, index),
+    reason,
+    cause,
+    ...(isId(rawRun.id) ? { id: rawRun.id } : {}),
+  })
+  const leftOut = (reason: string) => ({ entry: null, problem: problem('details', reason) })
+
+  const run = rawRun.status === 'finished' ? toRun(rawRun) : null
+  if (run === null) return leftOut('Its name, date, time or distance is not valid.')
+  const points = Array.isArray(entry.points) ? entry.points.map(toPoint) : null
+  if (points === null || points.some((p) => p === null)) {
+    return leftOut("Its GPS track can't be read.")
+  }
+  const steps = toPositioned(entry.steps, toRunStep)
+  if (steps === null) return leftOut("Its training steps can't be read.")
+  const pauses = toPositioned(entry.pauses, toRunPause)
+  if (pauses === null) return leftOut("Its auto-pauses can't be read.")
+
+  const { sessionId } = rawRun
+  const badLink = sessionId !== undefined && sessionId !== null && !isId(sessionId)
+  return {
+    entry: { run, points: points as StoredPoint[], steps, pauses },
+    problem: badLink ? problem('link', "The link to its training session can't be read.") : null,
+  }
+}
+
+/**
+ * One program of the file, like `readRun`; `seen` as in `toBundle`. A program that is kept can
+ * still have problems: the sessions left out of it.
+ */
+export function readProgram(
+  raw: unknown,
+  index: number,
+  seen: Set<string>,
+): { bundle: ProgramBundle | null; problems: ParsedProblem[] } {
+  const result = toBundle(raw, seen)
+  if (!('reason' in result)) {
+    const { bundle, leftOut } = result
+    return { bundle, problems: leftOut.map((p) => ({ ...p, id: bundle.program.id })) }
+  }
+  const program = isObject(raw) && isObject(raw.program) ? raw.program : {}
+  const label = programLabel(program, index)
+  const id = isId(program.id) ? { id: program.id } : {}
+  return { bundle: null, problems: [{ kind: 'program', label, ...result, ...id }] }
 }
 
 /**
  * Read a backup file. Throws `BackupError` when the file as a whole is not usable (not JSON, not
- * ours, from a newer app, or holding a run that never finished); a single malformed run or
- * program is left out and counted instead. Nothing is written here.
+ * ours, from a newer app, or holding a run that never finished); a single malformed run,
+ * program or session is left out and named instead. Nothing is written here.
  */
 export function parseBackup(text: string): ParsedBackup {
   let data: unknown
@@ -393,33 +519,25 @@ export function parseBackup(text: string): ParsedBackup {
   }
 
   const runs: BackupRun[] = []
-  let rejected = 0
-  for (const entry of data.runs) {
-    const status = isObject(entry) && isObject(entry.run) ? entry.run.status : undefined
+  const problems: ParsedProblem[] = []
+  for (const [i, raw] of data.runs.entries()) {
+    const status = isObject(raw) && isObject(raw.run) ? raw.run.status : undefined
     if (status === 'running' || status === 'paused') {
       throw new BackupError(
         'This backup contains a run that was never finished, so it was not restored.',
       )
     }
-    const run = isObject(entry) && status === 'finished' ? toRun(entry.run) : null
-    const rawPoints = isObject(entry) ? entry.points : undefined
-    const points = Array.isArray(rawPoints) ? rawPoints.map(toPoint) : null
-    const steps = isObject(entry) ? toPositioned(entry.steps, toRunStep) : null
-    const pauses = isObject(entry) ? toPositioned(entry.pauses, toRunPause) : null
-    const bad = run === null || points === null || points.some((p) => p === null)
-    if (bad || steps === null || pauses === null) {
-      rejected++
-      continue
-    }
-    runs.push({ run, points: points as StoredPoint[], steps, pauses })
+    const { entry, problem } = readRun(raw, i)
+    if (entry) runs.push(entry)
+    if (problem) problems.push(problem)
   }
 
   const programs: ProgramBundle[] = []
   const seen = new Set<string>()
-  for (const entry of (data.programs as unknown[] | undefined) ?? []) {
-    const bundle = toBundle(entry, seen)
-    if (bundle === null) rejected++
-    else programs.push(bundle)
+  for (const [i, raw] of ((data.programs as unknown[] | undefined) ?? []).entries()) {
+    const { bundle, problems: found } = readProgram(raw, i, seen)
+    if (bundle) programs.push(bundle)
+    problems.push(...found)
   }
-  return { runs, programs, rejected }
+  return { runs, programs, problems }
 }

@@ -23,6 +23,7 @@
     "android:release": "node scripts/build-release.mjs",
     "test:browser": "node scripts/browser-smoke.mjs",
     "doctor": "node scripts/doctor.mjs",
+    "phone:status": "node scripts/phone-status.mjs",
     "make:test-backup": "node scripts/make-test-backup.mjs dummy-runs.backup.json"
   },
   "dependencies": {

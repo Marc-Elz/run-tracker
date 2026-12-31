@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { BackupError } from '@/lib/backup'
+import type { BackupResult } from '@/lib/backupResult'
 import {
   backUpRuns,
   restoreRuns,
@@ -14,17 +15,6 @@ import type { RunRecord, StoredPoint } from '@/lib/db/runRepository'
 import { collectGpx, importGpx, importResultText, type PickedFile } from '@/lib/importGpx'
 import { useRunStore } from '@/stores/run'
 import { useTrainingStore } from '@/stores/training'
-
-const runsText = (n: number) => (n === 1 ? '1 run' : `${n} runs`)
-const programsText = (n: number) => (n === 1 ? '1 program' : `${n} programs`)
-
-/** "3 runs", "3 runs and 1 program" or "1 program"; with neither it says "0 runs" */
-const itemsText = (runs: number, programs: number) =>
-  programs === 0
-    ? runsText(runs)
-    : runs === 0
-      ? programsText(programs)
-      : `${runsText(runs)} and ${programsText(programs)}`
 
 /**
  * Backup and restore of all runs and training programs. Lives in a store, not in the Settings screen: the work goes on
@@ -44,9 +34,14 @@ export const useBackupStore = defineStore('backup', () => {
     listPrograms: () => training.listPrograms(),
     exportPrograms: () => training.exportPrograms(),
     importProgram: (bundle) => training.importProgram(bundle),
+    getRun: (id) => run.getRun(id),
+    getProgram: (id) => training.getProgram(id),
   }
   const busy = ref(false)
+  // Progress, errors and the import result; a finished backup or restore is in `result`
   const message = ref('')
+  // Stays, also across tabs, until closed or until the next backup, restore or import (#281)
+  const result = ref<BackupResult | null>(null)
   // null until counted, or when the database cannot be read
   const finishedCount = ref<number | null>(null)
   const programCount = ref<number | null>(null)
@@ -77,10 +72,15 @@ export const useBackupStore = defineStore('backup', () => {
     downloadsAvailable.value = await canSaveToDownloads()
   }
 
+  function clearResult() {
+    result.value = null
+  }
+
   async function backUp(destination: BackupDestination = 'share') {
     if (blocked.value) return
     busy.value = true
     message.value = ''
+    clearResult()
     try {
       const outcome = await backUpRuns(
         store,
@@ -92,13 +92,10 @@ export const useBackupStore = defineStore('backup', () => {
         destination,
       )
       prepared = outcome.prepared
-      const items = itemsText(outcome.runs, outcome.programs)
-      message.value =
-        outcome.runs === 0 && outcome.programs === 0
-          ? 'Nothing to back up'
-          : outcome.savedAs !== null
-            ? `Saved ${items} to Download/${outcome.savedAs}`
-            : `Backed up ${items}`
+      const { runs, programs, savedAs, problems } = outcome
+      const empty = runs === 0 && programs === 0
+      message.value = empty ? 'Nothing to back up' : ''
+      if (!empty) result.value = { action: 'backup', runs, programs, savedAs, problems }
     } catch (err) {
       console.warn('Backup failed', err)
       message.value = 'Backup failed. Try again.'
@@ -111,20 +108,13 @@ export const useBackupStore = defineStore('backup', () => {
     if (blocked.value) return
     busy.value = true
     message.value = 'Reading the file…'
+    clearResult()
     try {
-      const { added, skipped, programsAdded, programsSkipped, rejected } = await restoreRuns(
-        store,
-        await file.text(),
-        (done, total) => {
-          message.value = `Restoring ${done} of ${total} runs…`
-        },
-      )
-      const parts = [`Restored ${itemsText(added, programsAdded)}`]
-      if (skipped + programsSkipped > 0) {
-        parts.push(`${skipped + programsSkipped} already on this phone`)
-      }
-      if (rejected > 0) parts.push(`${rejected} damaged and left out`)
-      message.value = parts.join(', ')
+      const outcome = await restoreRuns(store, await file.text(), (done, total) => {
+        message.value = `Restoring ${done} of ${total} runs…`
+      })
+      message.value = ''
+      result.value = { action: 'restore', ...outcome }
     } catch (err) {
       if (!(err instanceof BackupError)) console.warn('Restore failed', err)
       message.value =
@@ -139,6 +129,7 @@ export const useBackupStore = defineStore('backup', () => {
   async function importFiles(files: readonly PickedFile[]) {
     if (blocked.value) return
     busy.value = true
+    clearResult()
     message.value = files.some((f) => f.name.toLowerCase().endsWith('.zip'))
       ? 'Reading the zip…'
       : 'Reading the files…'
@@ -167,6 +158,8 @@ export const useBackupStore = defineStore('backup', () => {
   return {
     busy,
     message,
+    result,
+    clearResult,
     finishedCount,
     programCount,
     nothingToBackUp,
