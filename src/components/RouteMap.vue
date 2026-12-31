@@ -9,6 +9,7 @@ import type {
 } from 'maplibre-gl'
 import { mapStyleUrl } from '@/lib/mapStyle'
 import { BLANK_STYLE, loadMapLibre } from '@/lib/mapSetup'
+import { followDemoScale } from '@/lib/demoScale'
 import type { LngLat, RunSummary } from '@/lib/runSummary'
 import type { PauseRow } from '@/lib/runPauses'
 import { isDimmed, STRETCH_COLORS, type RunPartKind, type Stretch } from '@/lib/runParts'
@@ -41,6 +42,7 @@ const problem = ref<string | null>(styleUrl ? null : 'Map unavailable: add a map
 const hasRoute = computed(() => props.route.start !== null)
 
 let map: MapLibreMap | null = null
+let stopDemoScale = () => {}
 let fallbackUsed = styleUrl === null
 
 function routeData() {
@@ -239,6 +241,7 @@ onMounted(async () => {
       : { center: start!, zoom: 15 }),
   })
   map = instance
+  stopDemoScale = followDemoScale(instance)
 
   instance.on('load', drawRoute)
   instance.on('styledata', drawRoute)
@@ -296,6 +299,7 @@ watch(
 )
 
 onBeforeUnmount(() => {
+  stopDemoScale()
   map?.remove()
   map = null
 })
