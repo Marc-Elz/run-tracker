@@ -51,7 +51,7 @@ The demo is the same code as the phone app, built for the browser. It differs on
 
 Restarted in October 2026 as a portfolio project, with the longer-term goal of becoming an app I would actually use for my own runs. It is built with Claude Code as an agentic workflow (issues, plans and pull requests; see `CLAUDE.md` and `.claude/`).
 
-- **Works today:** record a run with GPS in the background, auto-pause, run history with maps and a route heatmap, GPX export, backups, training programs with sessions and steps, and spoken cues and pace coaching during a run.
+- **Works today:** record a run with GPS in the background, auto-pause, run history with maps and a route heatmap, GPX export, a compact CSV or JSON summary of runs, backups, training programs with sessions and steps, and spoken cues and pace coaching during a run.
 - **Releases:** v0.x alphas on [GitHub Releases](https://github.com/Marc-Elz/run-tracker/releases) for a few people. A Play Store listing would probably wait for a 1.0.
 - **Later:** Strava upload, street coverage and route suggestions backed by a home server, and other activities next to running.
 

@@ -9,6 +9,8 @@ import { usePeriodStore } from '@/stores/period'
 import { useRunStore } from '@/stores/run'
 import { useRunFilterStore } from '@/stores/runFilter'
 import { useTrainingStore } from '@/stores/training'
+import { monthOf } from '@/lib/runPeriod'
+import ExportSummarySheet from '@/components/ExportSummarySheet.vue'
 import HeatmapView from '../HeatmapView.vue'
 import HistoryView from '../HistoryView.vue'
 
@@ -134,6 +136,21 @@ describe('History run filter (#248)', () => {
 
     await w.findAll('.chip')[1]!.trigger('click')
     expect(ids(w)).toEqual(['long', 'easy'])
+  })
+
+  it('exports exactly the runs in the list, by filter and period (#302)', async () => {
+    const w = await mountHistory()
+    const exported = () =>
+      (w.findComponent(ExportSummarySheet).props('runs') as RunRecord[]).map((r) => r.id)
+    await w.find('.export').trigger('click')
+    expect(exported()).toEqual(['long', 'free', 'easy'])
+
+    await pick(w, 'Half')
+    expect(exported()).toEqual(['long', 'easy'])
+    usePeriodStore().choose({ from: monthOf(NOW), to: monthOf(NOW) })
+    await flushPromises()
+    expect(exported()).toEqual(['long'])
+    expect(w.find('[aria-label="Export summary"]').text()).toContain('1 run')
   })
 
   it('offers runs without a program as their own option', async () => {

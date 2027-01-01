@@ -10,7 +10,7 @@ export function formatDuration(ms: number): string {
 }
 
 /** Whether a pace can be shown; slower than 60 min/km is walking-pace noise, not a run */
-const isKnownPace = (secPerKm: number | null): secPerKm is number =>
+export const isKnownPace = (secPerKm: number | null): secPerKm is number =>
   secPerKm !== null && Number.isFinite(secPerKm) && secPerKm > 0 && secPerKm < 3600
 
 /** Seconds per km -> "5:30", or "--:--" when unknown. */

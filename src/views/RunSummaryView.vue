@@ -3,6 +3,7 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ActivityIcon from '@/components/ActivityIcon.vue'
 import ConfirmDialog from '@/components/ConfirmDialog.vue'
+import ExportSummarySheet from '@/components/ExportSummarySheet.vue'
 import PaceChart from '@/components/PaceChart.vue'
 import RouteMap from '@/components/RouteMap.vue'
 import RunPartPicker from '@/components/RunPartPicker.vue'
@@ -120,6 +121,7 @@ function selectStep(step: number | null) {
 
 const exporting = ref(false)
 const exportFailed = ref(false)
+const summaryOpen = ref(false)
 const confirming = ref(false)
 const deleting = ref(false)
 const deleteError = ref<string | null>(null)
@@ -521,9 +523,19 @@ onMounted(loadRun)
             RUN_PART_LABELS[part.kind]
           }}</span>
         </button>
+        <!-- Always the whole run, whatever part is picked (#302) -->
+        <button class="btn btn--secondary" aria-haspopup="dialog" @click="summaryOpen = true">
+          Export summary
+        </button>
         <button class="btn btn--danger" @click="confirming = true">Delete</button>
       </section>
     </template>
+
+    <ExportSummarySheet
+      v-if="summaryOpen && record"
+      :runs="[record]"
+      @close="summaryOpen = false"
+    />
 
     <ConfirmDialog
       v-if="confirming"
