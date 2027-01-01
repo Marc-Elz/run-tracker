@@ -100,8 +100,14 @@ export const shareGpx = async (fileName: string, xml: string): Promise<void> => 
   await shareFile(fileName, xml, 'application/gpx+xml')
 }
 
-// Files this app writes to the cache to share: backups and GPX exports
-const SHARED_FILE = /^(run-tracker-backup-[\d-]+\.json|run-\d{4}-\d{2}-\d{2}-\d{4}\.gpx)$/
+/** Put text on the clipboard. Only works right after a tap; rejects when it is not allowed. */
+export async function copyText(text: string): Promise<void> {
+  await navigator.clipboard.writeText(text)
+}
+
+// Files this app writes to the cache to share: backups, GPX exports and run summaries (#302)
+const SHARED_FILE =
+  /^(run-tracker-backup-[\d-]+\.json|run-\d{4}-\d{2}-\d{2}-\d{4}\.gpx|run-summary-[\d-]+\.(csv|json))$/
 
 /**
  * Delete the files earlier shares left in the cache (a backup can be tens of MB). Called when the

@@ -207,6 +207,37 @@ try {
   check('GPX has one segment per resume, manual and auto', segments === 3, `${segments} segments, ${points} points`)
   check('GPX points have UTC times', points > 5 && !/<trkpt [^>]*><(?!ele|time)/.test(xml) && /<time>\d{4}-\d{2}-\d{2}T[\d:.]+Z<\/time>/.test(xml))
 
+  // Summary export (#302), from the run here and from the History list below
+  const downloadSummary = async (format) => {
+    await page.getByRole('button', { name: format, exact: true }).click()
+    const [file] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button', { name: 'Share', exact: true }).click(),
+    ])
+    return { name: file.suggestedFilename(), text: readFileSync(await file.path(), 'utf8') }
+  }
+  const checkSummaryExport = async (where) => {
+    const csv = await downloadSummary('CSV')
+    check(`${where} exports a CSV summary of one run`, /^run-summary-[\d-]+\.csv$/.test(csv.name) && csv.text.trim().split('\n').length === 2, csv.text)
+    const json = await downloadSummary('JSON')
+    const runs = JSON.parse(json.text).runs
+    check(`${where} exports a JSON summary with splits`, json.name.endsWith('.json') && runs.length === 1 && Array.isArray(runs[0].splits), json.text)
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await page.getByRole('button', { name: 'Copy', exact: true }).click()
+    await page.getByText('Copied', { exact: true }).waitFor()
+    check(`${where} copies the same text`, (await page.evaluate(() => navigator.clipboard.readText())) === json.text)
+    if (shots) await page.screenshot({ path: join(shots, `export-${where}.png`) })
+    await page.getByRole('button', { name: 'Close', exact: true }).click()
+  }
+  const tightButtons = await page.evaluate(() => [...document.querySelectorAll('.summary .actions .btn')].filter((b) => b.scrollWidth > b.clientWidth).length)
+  check('the summary buttons fit at 360 px', tightButtons === 0)
+  if (shots) {
+    await page.locator('.summary .actions').scrollIntoViewIfNeeded()
+    await page.screenshot({ path: join(shots, 'summary-actions.png') })
+  }
+  await page.getByRole('button', { name: 'Export summary' }).click()
+  await checkSummaryExport('summary')
+
   // Training: a program with one session, which the backup below then holds too
   await page.locator('nav a', { hasText: 'Training' }).click()
   await page.waitForSelector('main.page')
@@ -384,6 +415,9 @@ try {
   await page.locator('nav a', { hasText: 'History' }).click()
   await page.waitForSelector('.history .row')
   check('History lists the run', (await page.locator('.history .row').count()) === 1)
+  if (shots) await page.screenshot({ path: join(shots, 'history-export-button.png') })
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  await checkSummaryExport('history')
   await page.locator('.history .row').click()
   await page.waitForSelector('main.summary .stats')
   check('a past run opens in the summary', /\/run\//.test(page.url()))

@@ -28,7 +28,7 @@ vi.mock('@capacitor/filesystem', () => ({
 }))
 vi.mock('@capacitor/share', () => ({ Share: { share: plugins.share } }))
 
-import { clearSharedFiles, reshareFile, shareFile, shareGpx } from '../shareRun'
+import { clearSharedFiles, copyText, reshareFile, shareFile, shareGpx } from '../shareRun'
 
 describe('shareGpx', () => {
   beforeEach(() => {
@@ -130,12 +130,24 @@ describe('shareGpx', () => {
     })
   })
 
+  it('copies text to the clipboard, and passes on a refusal', async () => {
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {})
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    await copyText('a,b')
+    expect(writeText).toHaveBeenCalledExactlyOnceWith('a,b')
+    writeText.mockRejectedValueOnce(new Error('not allowed'))
+    await expect(copyText('a,b')).rejects.toThrow('not allowed')
+    vi.unstubAllGlobals()
+  })
+
   describe('clearSharedFiles', () => {
-    it('deletes old backups and GPX exports from the cache and nothing else', async () => {
+    it('deletes old backups, GPX exports and summaries from the cache and nothing else', async () => {
       plugins.readdir.mockResolvedValueOnce({
         files: [
           { name: 'run-tracker-backup-2026-11-02.json' },
           { name: 'run-2026-10-26-0705.gpx' },
+          { name: 'run-summary-2026-12-30-071200.csv' },
+          { name: 'run-summary-2026-12-30-071200.json' },
           { name: 'WebView' },
           { name: 'other.json' },
           { name: 'run-tracker-backup-x.json.bak' },
@@ -146,6 +158,8 @@ describe('shareGpx', () => {
       expect(plugins.deleteFile.mock.calls.map(([o]) => (o as { path: string }).path)).toEqual([
         'run-tracker-backup-2026-11-02.json',
         'run-2026-10-26-0705.gpx',
+        'run-summary-2026-12-30-071200.csv',
+        'run-summary-2026-12-30-071200.json',
       ])
     })
 

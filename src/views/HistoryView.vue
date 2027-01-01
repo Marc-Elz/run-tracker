@@ -15,6 +15,7 @@ import { paceSecPerKm } from '@/lib/runStats'
 import type { RunRecord } from '@/lib/db/runRepository'
 import TestRunTag from '@/components/TestRunTag.vue'
 import ActivityIcon from '@/components/ActivityIcon.vue'
+import ExportSummarySheet from '@/components/ExportSummarySheet.vue'
 import PeriodStrip from '@/components/PeriodStrip.vue'
 import RunFilterButton from '@/components/RunFilterButton.vue'
 import RunFilterChips from '@/components/RunFilterChips.vue'
@@ -71,6 +72,7 @@ const {
 } = useRunFilter(computed(() => periodRuns.value.map((r) => r.id)))
 const shownRuns = computed(() => periodRuns.value.filter((r) => shownIds.value.has(r.id)))
 const sheetOpen = ref(false)
+const exportOpen = ref(false)
 
 // What a row shows of its run's training (#181): the stripe's colour, grey without a program, and
 // the program and session in words. Null while the training data can't be read: grey would then
@@ -128,7 +130,18 @@ onMounted(load)
 
 <template>
   <main class="history">
-    <h1>History</h1>
+    <header class="head">
+      <h1>History</h1>
+      <!-- Exports the runs listed below, so it follows the period and the filters (#302) -->
+      <button
+        v-if="shownRuns.length > 0"
+        class="export"
+        aria-haspopup="dialog"
+        @click="exportOpen = true"
+      >
+        Export
+      </button>
+    </header>
 
     <div v-if="range && period && (range.from !== range.to || filtered)" class="sticky">
       <PeriodStrip
@@ -232,6 +245,7 @@ onMounted(load)
       :summary="countText"
       @close="sheetOpen = false"
     />
+    <ExportSummarySheet v-if="exportOpen" :runs="shownRuns" @close="exportOpen = false" />
   </main>
 </template>
 
@@ -249,8 +263,27 @@ onMounted(load)
   font-family: system-ui, sans-serif;
 }
 
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  /* As high with the button as without it */
+  min-height: 3rem;
+  margin: max(1rem, env(safe-area-inset-top)) 0.5rem 0.5rem 1.5rem;
+}
+
 h1 {
-  margin: max(1.5rem, env(safe-area-inset-top)) 1.5rem 1rem;
+  margin: 0;
+}
+
+.export {
+  min-height: 3rem;
+  padding: 0 1rem;
+  border: 0;
+  background: none;
+  color: #f4f6f8;
+  font-size: 1.1rem;
+  font-weight: 600;
 }
 
 /* The period and the active filter stay in view while the list scrolls under it: below the status bar, with the

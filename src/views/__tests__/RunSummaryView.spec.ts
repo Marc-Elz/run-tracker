@@ -26,6 +26,8 @@ vi.mock('vue-router', () => ({
 
 const share = vi.hoisted(() => ({
   shareGpx: vi.fn<(fileName: string, xml: string) => Promise<void>>(async () => {}),
+  shareFile: vi.fn<(name: string, text: string, type: string) => Promise<null>>(async () => null),
+  copyText: vi.fn<(text: string) => Promise<void>>(async () => {}),
 }))
 vi.mock('@/lib/shareRun', () => share)
 
@@ -418,6 +420,20 @@ describe('RunSummaryView', () => {
     await button(wrapper, 'Export GPX')!.trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('Could not export the run')
+  })
+
+  it('exports the summary of this run from its sheet (#302)', async () => {
+    const { wrapper } = await open()
+    await button(wrapper, 'Export summary')!.trigger('click')
+    const sheet = wrapper.find('[aria-label="Export summary"]')
+    expect(sheet.text()).toContain('1 run')
+    await button(wrapper, 'Share')!.trigger('click')
+    await flushPromises()
+    const [name, text] = share.shareFile.mock.calls[0]!
+    expect(name).toMatch(/^run-summary-2026-10-26-\d{6}\.csv$/)
+    expect(text.trim().split('\n')).toHaveLength(2)
+    await button(wrapper, 'Close')!.trigger('click')
+    expect(wrapper.find('[aria-label="Export summary"]').exists()).toBe(false)
   })
 
   describe('parts of a session run (#152)', () => {
