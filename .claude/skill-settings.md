@@ -10,4 +10,4 @@ Project facts read by the `plan-feature`, `wireframe` and `fix-bug` skills and t
 - Device-only: background GPS, keep-awake, permission prompts, battery optimisation, anything under `android/`. In the browser (`npm run dev`), approximate GPS with `src/lib/simulateGps.ts`; on the phone, read `adb logcat`.
 - Planning hazards: Android permissions and manifest changes; Samsung battery optimisation killing the app mid-run (no lost run data); foreground-service notification; GPS noise, gaps and accuracy; no network while running; storage migrations once SQLite lands (#5); secrets (#12).
 - UI target: Android phone, portrait, 360–412 px wide, dark mode. Run screens must be readable at a glance while running: large numbers, one-thumb reach, big touch targets, high contrast in sunlight.
-- Reviewer: spawn `plan-reviewer` only for large issues, e.g. background GPS (#3), SQLite (#5), Strava OAuth (#13), street coverage (#28).
+- Reviewer: spawn `plan-reviewer` only for large issues, e.g. background GPS (#3), SQLite (#5), Strava OAuth (#298), street coverage (#28).
